@@ -43,7 +43,11 @@ import {
   resolveNextUnitInBook,
   type LessonBoardShelfEntry,
 } from '@/lib/books/lesson-board-nav'
-import { peekSavedUnitPage } from '@/lib/books/progress'
+import { peekSavedUnitPage, scheduleSaveUnitPage } from '@/lib/books/progress'
+import {
+  scheduleSaveStudentBookPlace,
+  teachingJumpPlaceWrite,
+} from '@/lib/students/student-book-place-save'
 import { lessonBoardRunwayViewportHeightPx } from '@/lib/books/lesson-board-ink-layout'
 import { useLessonBoardPageRunway } from './useLessonBoardPageRunway'
 import { useWhiteboardInkSession } from './useWhiteboardInkSession'
@@ -1883,21 +1887,47 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     ],
   )
 
+  const rememberUnmovedTeachingJump = useCallback(
+    (pending: { bookId: string; unitId: string; pdfPage: number }, navigationCommitted: boolean) => {
+      const write = teachingJumpPlaceWrite({
+        navigationCommitted,
+        isPrepMode,
+        studentId,
+        bookId: pending.bookId,
+        unitId: pending.unitId,
+        pdfPage: pending.pdfPage,
+      })
+      if (!write) return
+      scheduleSaveUnitPage(write.bookId, write.unitId, write.pdfPage)
+      if (write.studentId) {
+        scheduleSaveStudentBookPlace({
+          studentId: write.studentId,
+          bookId: write.bookId,
+          unitId: write.unitId,
+          pdfPage: write.pdfPage,
+        })
+      }
+    },
+    [isPrepMode, studentId],
+  )
+
   useEffect(() => {
     const pending = pendingNotebookLinkJumpRef.current
     if (!pending) return
     if (selectedBookId !== pending.bookId || selectedUnitId !== pending.unitId) return
-    goToPage(pending.pdfPage)
+    const navigationCommitted = goToPage(pending.pdfPage)
+    rememberUnmovedTeachingJump(pending, navigationCommitted)
     pendingNotebookLinkJumpRef.current = null
-  }, [goToPage, pageNumber, selectedBookId, selectedUnitId])
+  }, [goToPage, pageNumber, rememberUnmovedTeachingJump, selectedBookId, selectedUnitId])
 
   useEffect(() => {
     const pending = pendingForcedUnitJumpRef.current
     if (!pending) return
     if (selectedBookId !== pending.bookId || selectedUnitId !== pending.unitId) return
-    goToPage(pending.pdfPage)
+    const navigationCommitted = goToPage(pending.pdfPage)
+    rememberUnmovedTeachingJump(pending, navigationCommitted)
     pendingForcedUnitJumpRef.current = null
-  }, [goToPage, pageNumber, selectedBookId, selectedUnitId])
+  }, [goToPage, pageNumber, rememberUnmovedTeachingJump, selectedBookId, selectedUnitId])
 
   const activeBoardPageLinkGoToLabel = useMemo(
     () => formatNotebookBookLinkGoToLabel(activePrimaryLink, library),
