@@ -118,6 +118,7 @@ import {
   getStudentOpenTargetForBook,
   getStudentTeachingOpenPdfPageForBookUnit,
 } from '@/lib/students/selectors'
+import { recordTeachingSwitchPlace } from '@/lib/students/student-book-place-save'
 import type { FullscreenBookOverlayProps } from '../types'
 
 type SessionBookPlace = { unitId: string; pdfPage: number }
@@ -356,6 +357,18 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
       if (!Number.isFinite(nextPage) || nextPage < 1) nextPage = 1
       nextPage = Math.floor(nextPage)
 
+      const placeChanged =
+        nextBook !== selectedBookId || nextUnit !== (selectedUnitId ?? '') || nextPage !== pageNumber
+      if (placeChanged) {
+        recordTeachingSwitchPlace({
+          studentId,
+          prepMode: isPrepMode,
+          bookId: nextBook,
+          unitId: nextUnit,
+          pdfPage: nextPage,
+        })
+      }
+
       if (nextBook === selectedBookId && nextUnit === (selectedUnitId ?? '')) {
         if (pageNumber !== nextPage) setPageNumber(nextPage)
         onSwitchTeachingBook?.(nextBook, nextUnit)
@@ -372,6 +385,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     },
     [
       getCachedNumPages,
+      isPrepMode,
       library,
       markSelectionApplied,
       onSwitchTeachingBook,
