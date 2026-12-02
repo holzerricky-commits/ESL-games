@@ -67,6 +67,21 @@ export function getCachedStudents(): StudentRecord[] | null {
   return studentsCache
 }
 
+/**
+ * True when `getStudents()` is the full roster.
+ * False while disk hydrate is still in flight and the browser copy was already moved off localStorage.
+ * An empty list in that window is "not loaded yet", not "this teacher has no students".
+ */
+export function isStudentRosterResolved(): boolean {
+  if (studentsCache !== null) return true
+  if (typeof window === 'undefined') return false
+  try {
+    return localStorage.getItem(STUDENTS_LS_KEY) != null
+  } catch {
+    return false
+  }
+}
+
 export function getCachedStudentProgress(): Record<string, StudentProgressRecord> | null {
   return progressCache
 }

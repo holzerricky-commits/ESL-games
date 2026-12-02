@@ -172,10 +172,13 @@ export async function hydrateWeeklyScheduleFromDisk(): Promise<boolean> {
       diskActive = true
 
       // Drop weekly times for students who no longer exist (or are on break).
+      // Wait for the roster: pruning against an empty in-memory list deletes every slot.
       // Dynamic import avoids a circular dependency with selectors.
-      void import('@/lib/students/selectors')
+      void import('@/lib/local-data/student-records-client')
+        .then((records) => records.ensureStudentRecordsHydrated())
+        .then((ready) => (ready ? import('@/lib/students/selectors') : null))
         .then((mod) => {
-          if (typeof mod.pruneOrphanWeeklySlots === 'function') {
+          if (mod && typeof mod.pruneOrphanWeeklySlots === 'function') {
             mod.pruneOrphanWeeklySlots()
           }
         })

@@ -1,4 +1,8 @@
-import { getCachedStudents, isStudentRecordsDiskActive } from '@/lib/local-data/student-records-client'
+import {
+  getCachedStudents,
+  isStudentRecordsDiskActive,
+  isStudentRosterResolved,
+} from '@/lib/local-data/student-records-client'
 import {
   flushWeeklyScheduleToDisk,
   getWeeklyScheduleDiskCache,
@@ -156,6 +160,10 @@ function activeStudentIds(): Set<string> {
  */
 export function pruneOrphanWeeklySlots(): number {
   if (typeof window === 'undefined') return 0
+  // Dashboard and schedule hydrate both prune on load. Before the roster arrives,
+  // getStudents() is [] (disk copy not in memory, browser copy already removed),
+  // and every weekly time looks like an orphan and is deleted.
+  if (!isStudentRosterResolved()) return 0
   const keepIds = activeStudentIds()
   const assignments = getWeeklySlotAssignments()
   const next = assignments.filter((slot) => keepIds.has(slot.studentId))
