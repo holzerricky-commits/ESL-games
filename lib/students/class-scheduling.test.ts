@@ -860,6 +860,31 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(result.ok).toBe(true)
   })
 
+  it('keeps weekly times when the student roster has not loaded yet', () => {
+    // Disk mode removes esl_students from the browser. Opening the dashboard
+    // prunes before that fetch returns; an empty list must not wipe the week.
+    localStorage.removeItem('esl_students')
+    const raw = [
+      {
+        id: 'kept-slot',
+        dayOfWeek: 1,
+        startMinute: 10 * 60,
+        durationMinutes: 30,
+        studentId: 'student-1',
+        createdAt: '2026-04-20T10:00:00.000Z',
+        updatedAt: '2026-04-20T10:00:00.000Z',
+      },
+    ]
+    localStorage.setItem('esl_weekly_slot_assignments', JSON.stringify(raw))
+
+    expect(pruneOrphanWeeklySlots()).toBe(0)
+    expect(getWeeklySlotAssignments()).toEqual([
+      expect.objectContaining({ id: 'kept-slot', studentId: 'student-1' }),
+    ])
+    expect(getStudentsListView()).toEqual([])
+    expect(getWeeklySlotAssignments()).toHaveLength(1)
+  })
+
   it('putStudentOnBreak frees weekly times and hides from active list', () => {
     saveStudents([
       seedStudent({ id: 'student-1' }),
