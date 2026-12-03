@@ -9,6 +9,9 @@ export const ESL_LOCAL_STORAGE_KEY_PATTERN = /^esl_[a-zA-Z0-9_:.-]+$/
 
 export const LOCAL_DATA_BACKUP_KIND = 'esl-local-data-backup' as const
 
+/** One-off cancels and moves. The weekly pattern lives in assignments; this list is what stops the old time from coming back. */
+export const WEEKLY_SLOT_EXCEPTIONS_BACKUP_KEY = 'esl_weekly_slot_exceptions'
+
 /** Backup-only keys for session ink (live keys omit the `esl_` prefix). */
 const BACKUP_SPREAD_SESSIONS_KEY = 'esl_book_spread_sessions_v1'
 const BACKUP_WHITEBOARD_SESSIONS_KEY = 'esl_book_whiteboard_sessions_v1'
@@ -105,13 +108,9 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       const data = (await scheduleRes.json()) as {
         config?: Record<string, unknown> | null
         assignments?: unknown[]
+        exceptions?: unknown[]
       }
-      if (data.config && typeof data.config === 'object') {
-        payload.localStorage.esl_weekly_schedule_config = JSON.stringify(data.config)
-      }
-      if (Array.isArray(data.assignments)) {
-        payload.localStorage.esl_weekly_slot_assignments = JSON.stringify(data.assignments)
-      }
+      Object.assign(payload.localStorage, weeklyScheduleFieldsForBackup(data))
     }
     if (challengeRes.ok) {
       const data = (await challengeRes.json()) as { quizzes?: unknown[]; results?: unknown[] }
@@ -191,6 +190,78 @@ export function validateBackupPayload(data: unknown): LocalDataBackupPayload | n
       Object.entries(entries).map(([k, v]) => [k, v === null ? null : String(v)]),
     ) as Record<string, string | null>,
   }
+}
+
+export function weeklyScheduleFieldsForBackup(data: {
+  config?: unknown
+  assignments?: unknown
+  exceptions?: unknown
+}): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (data.config && typeof data.config === 'object' && !Array.isArray(data.config)) {
+    out.esl_weekly_schedule_config = JSON.stringify(data.config)
+  }
+  if (Array.isArray(data.assignments)) {
+    out.esl_weekly_slot_assignments = JSON.stringify(data.assignments)
+  }
+  if (Array.isArray(data.exceptions)) {
+    out[WEEKLY_SLOT_EXCEPTIONS_BACKUP_KEY] = JSON.stringify(data.exceptions)
+  }
+  return out
+}
+
+/**
+ * Schedule body for a disk restore.
+ * Returns null when the backup has no weekly schedule keys.
+ * Keys the backup does not contain stay as they are on disk, so an older file that never stored one-off cancels and moves does not delete the ones still on this PC.
+ */
+export function resolveWeeklyScheduleRestore(args: {
+  localStorage: Record<string, string | null>
+  current: {
+    config: Record<string, unknown> | null
+    assignments: readonly unknown[]
+    exceptions: readonly unknown[]
+  }
+}): { config: Record<string, unknown> | null; assignments: unknown[]; exceptions: unknown[] } | null {
+  const configRaw = args.localStorage.esl_weekly_schedule_config
+  const assignmentsRaw = args.localStorage.esl_weekly_slot_assignments
+  const exceptionsRaw = args.localStorage[WEEKLY_SLOT_EXCEPTIONS_BACKUP_KEY]
+  if (!configRaw && !assignmentsRaw && typeof exceptionsRaw !== 'string') return null
+
+  let config = args.current.config
+  if (typeof configRaw === 'string') {
+    try {
+      const parsed = JSON.parse(configRaw) as unknown
+      config =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : args.current.config
+    } catch {
+      config = args.current.config
+    }
+  }
+
+  let assignments = [...args.current.assignments]
+  if (typeof assignmentsRaw === 'string') {
+    try {
+      const parsed = JSON.parse(assignmentsRaw) as unknown
+      if (Array.isArray(parsed)) assignments = parsed
+    } catch {
+      assignments = [...args.current.assignments]
+    }
+  }
+
+  let exceptions = [...args.current.exceptions]
+  if (typeof exceptionsRaw === 'string') {
+    try {
+      const parsed = JSON.parse(exceptionsRaw) as unknown
+      if (Array.isArray(parsed)) exceptions = parsed
+    } catch {
+      exceptions = [...args.current.exceptions]
+    }
+  }
+
+  return { config, assignments, exceptions }
 }
 
 /** Apply backup: only writes keys present in the payload (does not delete other `esl_*` keys). */
@@ -290,25 +361,34 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
 
   const scheduleConfigRaw = payload.localStorage.esl_weekly_schedule_config
   const scheduleAssignmentsRaw = payload.localStorage.esl_weekly_slot_assignments
-  if (scheduleConfigRaw || scheduleAssignmentsRaw) {
+  const scheduleExceptionsRaw = payload.localStorage[WEEKLY_SLOT_EXCEPTIONS_BACKUP_KEY]
+  if (scheduleConfigRaw || scheduleAssignmentsRaw || typeof scheduleExceptionsRaw === 'string') {
     try {
-      let config: Record<string, unknown> | null = null
-      let assignments: unknown[] = []
-      if (scheduleConfigRaw) {
-        const parsed = JSON.parse(scheduleConfigRaw) as unknown
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          config = parsed as Record<string, unknown>
-        }
+      const currentRes = await fetch('/api/local-data/weekly-schedule', { cache: 'no-store' })
+      if (!currentRes.ok) throw new Error('Could not read the weekly schedule.')
+      const current = (await currentRes.json()) as {
+        config?: unknown
+        assignments?: unknown
+        exceptions?: unknown
       }
-      if (scheduleAssignmentsRaw) {
-        const parsed = JSON.parse(scheduleAssignmentsRaw) as unknown
-        if (Array.isArray(parsed)) assignments = parsed
-      }
-      await fetch('/api/local-data/weekly-schedule', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config, assignments }),
+      const schedule = resolveWeeklyScheduleRestore({
+        localStorage: payload.localStorage,
+        current: {
+          config:
+            current.config && typeof current.config === 'object' && !Array.isArray(current.config)
+              ? (current.config as Record<string, unknown>)
+              : null,
+          assignments: Array.isArray(current.assignments) ? current.assignments : [],
+          exceptions: Array.isArray(current.exceptions) ? current.exceptions : [],
+        },
       })
+      if (schedule) {
+        await fetch('/api/local-data/weekly-schedule', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(schedule),
+        })
+      }
     } catch {
       /* ignore */
     }
