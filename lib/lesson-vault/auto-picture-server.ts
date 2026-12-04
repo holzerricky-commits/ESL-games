@@ -4,7 +4,12 @@ import { INTERACTIVE_VOCAB_PACKS } from '@/lib/books/interactive-vocab'
 import { getContextStore } from '@/lib/context/file-store'
 import { planVaultPictures } from '@/lib/gemini'
 import { preferPartEntries, preparedMeaningFromEntries } from '@/lib/lesson-vault/prepared-meaning'
-import { listCardFiles, vaultDirFor, writeVaultPictureFile } from '@/lib/lesson-vault/picture-disk-server'
+import {
+  listCardFiles,
+  stampVaultPictureFiles,
+  vaultDirFor,
+  writeVaultPictureFile,
+} from '@/lib/lesson-vault/picture-disk-server'
 import { vaultPictureUrl } from '@/lib/lesson-vault/picture-paths'
 import {
   normalizePlanWord,
@@ -215,12 +220,23 @@ export async function findAndStoreAutoPicture(input: {
   return { status: 'not-found', choices: [], choiceIndex: 0, gloss }
 }
 
-/** Stores one of the card's choices as its picture (a swap from the strip). */
-export async function storePictureChoice(studentId: string, cardId: string, url: string): Promise<string | null> {
+export type StorePictureChoiceResult = { url: string } | { skipped: true }
+
+/**
+ * Stores one of the card's choices as its picture (a swap from the strip).
+ * If the picture file changes while the choice downloads, the new file is kept.
+ */
+export async function storePictureChoice(
+  studentId: string,
+  cardId: string,
+  url: string,
+): Promise<StorePictureChoiceResult | null> {
   const dir = vaultDirFor(studentId)
   if (!dir) return null
+  const stamp = await stampVaultPictureFiles(dir, cardId)
   const file = await downloadPictureChoice(url)
   if (!file) return null
-  await writeVaultPictureFile(dir, cardId, file.bytes, file.ext)
-  return vaultPictureUrl(studentId, cardId, Date.now())
+  const wrote = await writeVaultPictureFile(dir, cardId, file.bytes, file.ext, { onlyIfStamp: stamp })
+  if (!wrote) return { skipped: true }
+  return { url: vaultPictureUrl(studentId, cardId, Date.now()) }
 }
