@@ -105,12 +105,16 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       const data = (await scheduleRes.json()) as {
         config?: Record<string, unknown> | null
         assignments?: unknown[]
+        exceptions?: unknown[]
       }
       if (data.config && typeof data.config === 'object') {
         payload.localStorage.esl_weekly_schedule_config = JSON.stringify(data.config)
       }
       if (Array.isArray(data.assignments)) {
         payload.localStorage.esl_weekly_slot_assignments = JSON.stringify(data.assignments)
+      }
+      if (Array.isArray(data.exceptions)) {
+        payload.localStorage.esl_weekly_slot_exceptions = JSON.stringify(data.exceptions)
       }
     }
     if (challengeRes.ok) {
@@ -290,7 +294,8 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
 
   const scheduleConfigRaw = payload.localStorage.esl_weekly_schedule_config
   const scheduleAssignmentsRaw = payload.localStorage.esl_weekly_slot_assignments
-  if (scheduleConfigRaw || scheduleAssignmentsRaw) {
+  const scheduleExceptionsRaw = payload.localStorage.esl_weekly_slot_exceptions
+  if (scheduleConfigRaw || scheduleAssignmentsRaw || scheduleExceptionsRaw) {
     try {
       let config: Record<string, unknown> | null = null
       let assignments: unknown[] = []
@@ -304,10 +309,19 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
         const parsed = JSON.parse(scheduleAssignmentsRaw) as unknown
         if (Array.isArray(parsed)) assignments = parsed
       }
+      const scheduleBody: {
+        config: Record<string, unknown> | null
+        assignments: unknown[]
+        exceptions?: unknown[]
+      } = { config, assignments }
+      if (scheduleExceptionsRaw) {
+        const parsed = JSON.parse(scheduleExceptionsRaw) as unknown
+        if (Array.isArray(parsed)) scheduleBody.exceptions = parsed
+      }
       await fetch('/api/local-data/weekly-schedule', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config, assignments }),
+        body: JSON.stringify(scheduleBody),
       })
     } catch {
       /* ignore */
