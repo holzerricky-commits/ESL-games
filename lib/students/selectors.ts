@@ -2373,6 +2373,72 @@ export function validateWeeklySlotUpdate(
   return { ok: true, assignment }
 }
 
+function sessionMatchesSlotClock(session: { scheduledFor: string }, slot: WeeklySlotAssignment): boolean {
+  const when = new Date(session.scheduledFor)
+  if (!Number.isFinite(when.getTime())) return false
+  const start = when.getHours() * 60 + when.getMinutes()
+  return when.getDay() === slot.dayOfWeek && start === slot.startMinute
+}
+
+/**
+ * After a weekly time edit: keep classes that still land on the new day and start,
+ * update their length, and bring back ones a previous edit had cancelled at that time.
+ * Classes that no longer match are cancelled. A date with a slot exception stays cancelled
+ * so a one-off cancel is not undone. New dates are filled by the generator afterwards.
+ */
+function retargetFutureSessionsAfterSlotUpdate(slot: WeeklySlotAssignment): void {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayMs = today.getTime()
+  const nowIso = new Date().toISOString()
+
+  for (const student of getStudents()) {
+    let changed = false
+    const nextSessions = (student.scheduledClasses ?? []).map((session) => {
+      if (session.sourceSlotId !== slot.id) return session
+      const when = new Date(session.scheduledFor)
+      const t = when.getTime()
+      if (!Number.isFinite(t) || t < todayMs) return session
+
+      const onThisStudent = student.id === slot.studentId
+      const matches = onThisStudent && sessionMatchesSlotClock(session, slot)
+      if (matches) {
+        if (session.status === 'cancelled') {
+          if (slotHasExceptionOnDate(slot.id, when)) return session
+          changed = true
+          return {
+            ...session,
+            status: statusAfterLeavingLive(session),
+            durationMin: slot.durationMinutes,
+            updatedAt: nowIso,
+          }
+        }
+        if (
+          (session.status === 'planned' || session.status === 'prepared') &&
+          session.durationMin !== slot.durationMinutes
+        ) {
+          changed = true
+          return { ...session, durationMin: slot.durationMinutes, updatedAt: nowIso }
+        }
+        return session
+      }
+
+      if (session.status !== 'planned' && session.status !== 'prepared') return session
+      changed = true
+      return { ...session, status: 'cancelled' as const, updatedAt: nowIso }
+    })
+
+    if (!changed) continue
+    saveStudent({
+      ...student,
+      scheduledClasses: sortClassesByDate(
+        nextSessions.map((session) => sanitizeClassSession(session)).filter((session): session is StudentClassSession => !!session),
+      ),
+      updatedAt: nowIso,
+    })
+  }
+}
+
 export function updateWeeklySlotAssignment(
   slotId: string,
   input: WeeklySlotAssignmentInput,
@@ -2385,7 +2451,7 @@ export function updateWeeklySlotAssignment(
     .map((row) => (row.id === slotId ? assignment : row))
     .sort((a, b) => (a.dayOfWeek - b.dayOfWeek) || (a.startMinute - b.startMinute))
   saveWeeklySlotAssignments(next)
-  cancelFutureSessionsForSlot(slotId)
+  retargetFutureSessionsAfterSlotUpdate(assignment)
   generateScheduledClassesWindow(30)
   notifyStudentLocalDataChanged(input.studentId)
   return { ok: true, assignment }

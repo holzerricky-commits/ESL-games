@@ -21,6 +21,7 @@ import {
   removeWeeklySlotsForStudent,
   removeWeeklySlotAssignment,
   updateWeeklySlotAssignment,
+  updateStudentClassPrep,
   validateWeeklySlotUpdate,
   validateSingleOccurrenceReschedule,
   rescheduleSingleClassOccurrence,
@@ -488,6 +489,147 @@ describe('weekly schedule slots and rolling generation', () => {
       studentId: 'student-1',
     })
     expect(overlap.ok).toBe(false)
+  })
+
+  it('updateWeeklySlotAssignment keeps future classes when only the length changes', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    const before = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && (row.status === 'planned' || row.status === 'prepared'),
+    )
+    expect(before.length).toBeGreaterThan(0)
+    const prepped = before[0]!
+    expect(
+      updateStudentClassPrep('student-1', prepped.id, { prepNotes: 'Bring the story worksheet' }).ok,
+    ).toBe(true)
+
+    const updated = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 60,
+      studentId: 'student-1',
+    })
+    expect(updated.ok).toBe(true)
+
+    const after = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && (row.status === 'planned' || row.status === 'prepared'),
+    )
+    expect(after).toHaveLength(before.length)
+    expect(after.every((row) => row.durationMin === 60)).toBe(true)
+    const kept = after.find((row) => row.id === prepped.id)
+    expect(kept?.status).toBe('prepared')
+    expect(kept?.prepNotes).toBe('Bring the story worksheet')
+  })
+
+  it('updateWeeklySlotAssignment brings classes back when a weekly time is moved and moved back', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 3],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    const mondayCount = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    ).length
+    expect(mondayCount).toBeGreaterThan(0)
+
+    const toWednesday = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 3,
+      startMinute: 11 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(toWednesday.ok).toBe(true)
+    const sessionsAfterMove = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id,
+    )
+    expect(sessionsAfterMove.some((row) => new Date(row.scheduledFor).getDay() === 3 && row.status === 'planned')).toBe(
+      true,
+    )
+    expect(
+      sessionsAfterMove.some((row) => new Date(row.scheduledFor).getDay() === 1 && row.status === 'planned'),
+    ).toBe(false)
+
+    const back = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(back.ok).toBe(true)
+    const sessionsAfterReturn = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id,
+    )
+    const mondayAgain = sessionsAfterReturn.filter(
+      (row) => new Date(row.scheduledFor).getDay() === 1 && (row.status === 'planned' || row.status === 'prepared'),
+    )
+    expect(mondayAgain).toHaveLength(mondayCount)
+    expect(
+      sessionsAfterReturn.some((row) => new Date(row.scheduledFor).getDay() === 3 && row.status === 'planned'),
+    ).toBe(false)
+  })
+
+  it('updateWeeklySlotAssignment does not restore a cancelled occurrence', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    const target = getStudentScheduledClasses('student-1').find(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(target).toBeTruthy()
+    if (!target) return
+    expect(cancelClassOccurrence('student-1', target.id).ok).toBe(true)
+
+    const updated = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 1,
+      startMinute: 9 * 60,
+      durationMinutes: 60,
+      studentId: 'student-1',
+    })
+    expect(updated.ok).toBe(true)
+
+    const sessions = getStudentScheduledClasses('student-1').filter((row) => row.sourceSlotId === slot.assignment.id)
+    expect(sessions.find((row) => row.id === target.id)?.status).toBe('cancelled')
+    const stillPlanned = sessions.filter((row) => row.status === 'planned' || row.status === 'prepared')
+    expect(stillPlanned.length).toBeGreaterThan(0)
+    expect(stillPlanned.every((row) => row.durationMin === 60)).toBe(true)
   })
 
   it('removeWeeklySlotAssignment cancels future linked sessions', () => {
