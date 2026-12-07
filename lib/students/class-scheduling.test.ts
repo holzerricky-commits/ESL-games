@@ -1678,6 +1678,78 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(getWeeklySlotAssignments().some((row) => row.id === slot.assignment.id)).toBe(true)
   })
 
+  it('clearStudentClassesInDateRange cancels weekly classes generated for that range', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [0, 1, 2, 3, 4, 5, 6],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    // Default generation stops before today+30, so this day is not on the calendar yet.
+    const beyondWindow = new Date(today)
+    beyondWindow.setDate(beyondWindow.getDate() + 30)
+
+    const oneOff = upsertStudentClassSession('student-1', {
+      title: 'Already booked',
+      scheduledFor: new Date(
+        beyondWindow.getFullYear(),
+        beyondWindow.getMonth(),
+        beyondWindow.getDate(),
+        9,
+        0,
+        0,
+        0,
+      ).toISOString(),
+      durationMin: 30,
+      status: 'planned',
+    })
+    expect(oneOff.ok).toBe(true)
+    if (!oneOff.ok) return
+
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: beyondWindow.getDay(),
+      startMinute: 14 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    const before = getStudents().find((row) => row.id === 'student-1')?.scheduledClasses ?? []
+    expect(
+      before.some(
+        (row) =>
+          row.sourceSlotId === slot.assignment.id &&
+          localDateKey(new Date(row.scheduledFor)) === localDateKey(beyondWindow),
+      ),
+    ).toBe(false)
+
+    const cleared = clearStudentClassesInDateRange('student-1', beyondWindow, beyondWindow)
+    expect(cleared.ok).toBe(true)
+    if (!cleared.ok) return
+    expect(cleared.cancelledCount).toBe(2)
+
+    const onDay = (getStudents().find((row) => row.id === 'student-1')?.scheduledClasses ?? []).filter(
+      (row) => localDateKey(new Date(row.scheduledFor)) === localDateKey(beyondWindow),
+    )
+    expect(onDay.length).toBeGreaterThanOrEqual(2)
+    expect(onDay.every((row) => row.status === 'cancelled')).toBe(true)
+    expect(getWeeklySlotAssignments().some((row) => row.id === slot.assignment.id)).toBe(true)
+
+    generateScheduledClassesWindow(60)
+    const recreated = (getStudents().find((row) => row.id === 'student-1')?.scheduledClasses ?? []).filter(
+      (row) =>
+        row.sourceSlotId === slot.assignment.id &&
+        localDateKey(new Date(row.scheduledFor)) === localDateKey(beyondWindow) &&
+        row.status === 'planned',
+    )
+    expect(recreated).toHaveLength(0)
+  })
+
   it('removeStudentFromCalendar drops slots and cancels upcoming; keeps completed and other students', () => {
     saveStudents([
       seedStudent({ id: 'student-1' }),
