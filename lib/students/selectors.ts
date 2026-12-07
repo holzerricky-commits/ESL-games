@@ -2121,8 +2121,14 @@ export function clearStudentClassesInDateRange(
 
   generateScheduledClassesWindow(daysAheadToCover(end))
 
+  // Generation writes new classes onto a fresh student record. The snapshot
+  // above does not include them, so a week past the 30-day window would keep
+  // the class this clear just created.
+  const fresh = getStudents().find((row) => row.id === studentId)
+  if (!fresh) return { ok: false, error: 'Student not found.' }
+
   let cancelledCount = 0
-  const sessions = [...(student.scheduledClasses ?? [])]
+  const sessions = [...(fresh.scheduledClasses ?? [])]
   for (const session of sessions) {
     if (session.status !== 'planned' && session.status !== 'prepared') continue
     const t = new Date(session.scheduledFor).getTime()
