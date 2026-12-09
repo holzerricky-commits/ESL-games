@@ -3,6 +3,7 @@ import { access, constants, readFile, rename, writeFile } from 'node:fs/promises
 import {
   applyDiskCleanupPlanToBook,
   planBookDiskCleanup,
+  rewriteAudioIndexPathsForFolderMove,
   type BookDiskCleanupPlan,
 } from '@/lib/books/book-disk-naming'
 import { getBookLibraryRoot, loadBookLibrary, saveBookLibraryManifest } from '@/lib/books/server'
@@ -79,6 +80,32 @@ async function rewriteMaterialsIndexPaths(
     }
   } catch {
     // Supporting index is best-effort; book PDF paths are the critical rewrite.
+  }
+}
+
+/** Listening tracks store a full library path, and the index moves with the folder. */
+async function rewriteAudioIndexPaths(
+  bookFolder: string,
+  plan: BookDiskCleanupPlan,
+): Promise<void> {
+  if (!plan.currentFolder || plan.currentFolder === bookFolder) return
+  const root = getBookLibraryRoot()
+  const rootPrefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`
+  const indexAbs = path.resolve(root, bookFolder, 'audio', 'audio-index.json')
+  if (!indexAbs.startsWith(rootPrefix)) return
+  if (!(await pathExists(indexAbs))) return
+
+  try {
+    const raw = await readFile(indexAbs, 'utf8')
+    const rewritten = rewriteAudioIndexPathsForFolderMove(
+      JSON.parse(raw) as unknown,
+      plan.currentFolder,
+      bookFolder,
+    )
+    if (!rewritten.changed || !Array.isArray(rewritten.tracks)) return
+    await writeFile(indexAbs, JSON.stringify(rewritten.tracks, null, 2), 'utf8')
+  } catch {
+    // The folder rename already moved the files. A bad index must not fail that rename.
   }
 }
 
@@ -189,6 +216,7 @@ export async function runBookDiskCleanup(options: {
       }
       if (folderMoved || completedFileRenames.length > 0) {
         await rewriteMaterialsIndexPaths(activeFolder, partialPlan)
+        await rewriteAudioIndexPaths(activeFolder, partialPlan)
         const patchedBook = applyDiskCleanupPlanToBook(book, partialPlan)
         const nextLibrary: BookLibraryPayload = {
           books: library.books.map((entry) => (entry.id === book.id ? patchedBook : entry)),
@@ -225,8 +253,9 @@ export async function runBookDiskCleanup(options: {
         : completedFileRenames,
   }
 
-  // 3) Rewrite supporting materials-index paths (best effort).
+  // 3) Rewrite supporting materials-index and listening-track paths (best effort).
   await rewriteMaterialsIndexPaths(activeFolder, finalPlan)
+  await rewriteAudioIndexPaths(activeFolder, finalPlan)
 
   // 4) Rewrite book manifest paths and save (id unchanged).
   const nextBook = applyDiskCleanupPlanToBook(book, finalPlan)

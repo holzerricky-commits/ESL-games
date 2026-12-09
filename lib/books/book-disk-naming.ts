@@ -322,3 +322,34 @@ export function applyDiskCleanupPlanToBook(book: BookRecord, plan: BookDiskClean
 
   return next
 }
+
+/**
+ * Point listening-track paths at the folder Clean up files just renamed.
+ * Audio files move with the folder; `audio-index.json` stores `book-library/{folder}/audio/...`
+ * and is not a field on the book record, so playback 404s until those strings are rewritten.
+ * Tracks that already live under another folder are left alone.
+ */
+export function rewriteAudioIndexPathsForFolderMove(
+  tracks: unknown,
+  fromFolder: string,
+  toFolder: string,
+): { tracks: unknown; changed: boolean } {
+  const from = fromFolder.trim()
+  const to = toFolder.trim()
+  if (!from || !to || from === to || !Array.isArray(tracks)) {
+    return { tracks, changed: false }
+  }
+  const oldPrefix = `book-library/${from}/`
+  const newPrefix = `book-library/${to}/`
+  let changed = false
+  const next = tracks.map((item) => {
+    if (!item || typeof item !== 'object') return item
+    const row = item as { filePath?: unknown }
+    if (typeof row.filePath !== 'string') return item
+    const normalized = row.filePath.replaceAll('\\', '/')
+    if (!normalized.startsWith(oldPrefix)) return item
+    changed = true
+    return { ...row, filePath: `${newPrefix}${normalized.slice(oldPrefix.length)}` }
+  })
+  return { tracks: changed ? next : tracks, changed }
+}
