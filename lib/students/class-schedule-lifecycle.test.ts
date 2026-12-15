@@ -205,6 +205,7 @@ describe('today teaching states (Phase 6)', () => {
     expect(todayClassStateLabel('grace')).toBe('Grace')
     expect(todayClassStateLabel('starting')).toBe('Soon')
     expect(todayClassStateLabel('live')).toBe('Live')
+    expect(todayClassStateLabel('missed')).toBe('No show')
   })
 
   it('finds next student soon during grace', () => {

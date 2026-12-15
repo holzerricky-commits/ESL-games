@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ReadingCheckPrepPanel } from '@/components/books/reading-check-prep-panel'
@@ -8,8 +8,10 @@ import { ClassSessionMapTimer } from '@/components/students/class-session-map-ti
 import { ClassAutoStartReconciler } from '@/components/class-auto-start-reconciler'
 import { FantasyHUD } from '@/components/students/fantasy-hud'
 import { FullscreenBookOverlay } from '@/components/students/fullscreen-book-overlay'
+import type { BookReaderPlace } from '@/components/students/fullscreen-book-overlay/types'
 import { PrepSessionCapsule } from '@/components/students/prep-session-capsule'
 import { SimpleBookLaunchShell, type SimpleBookLaunchCover, type BookLaunchShelfTone } from '@/components/students/simple-book-launch-shell'
+import type { WelcomeClassSurface } from '@/components/students/welcome-class-steps'
 import { StudentMapTab } from '@/components/students/tabs/student-map-tab'
 import { flushAnnotationsForClassEnd } from '@/lib/books/class-annotation-durability'
 import type { ReadingCheckClassWrapSummary } from '@/lib/books/reading-check-live-marks'
@@ -23,26 +25,46 @@ import { classroomHomeLessonLabel } from '@/lib/students/classroom-home-covers'
 import {
   classroomHomeCompletedStreak,
   classroomHomeLastTime,
+  classroomHomePreviousCompletedClass,
+  classroomHomeWelcomeWarmupScope,
+  REVIEW_WORD_CAP,
 } from '@/lib/students/classroom-home-continuity'
+import {
+  EMPTY_LESSON_VAULT_CARDS,
+  getLessonVaultCardsForStudent,
+  hydrateLessonVaultFromDisk,
+  subscribeLessonVault,
+} from '@/lib/lesson-vault/disk-client'
+import {
+  listWelcomeSoftWordTiles,
+  listWelcomeVaultWordTiles,
+  resolveWelcomePrepTiles,
+} from '@/lib/students/learning-vault-view'
+import { updateStudentClassPrep } from '@/lib/students/selectors'
+import { getStudents } from '@/lib/storage'
+import { sanitizeWordReviewHidden } from '@/lib/students/student-word-review'
 import {
   buildClassroomHomeLessonLines,
   classroomHomeContextLine,
 } from '@/lib/students/classroom-home-goals'
 import { buildClassroomHomeReview } from '@/lib/students/classroom-home-review'
+import { usePracticeSheets } from '@/components/students/fullscreen-book-overlay/hooks/usePracticeSheets'
+import {
+  formatPracticeSheetsPractisedLine,
+  pickPracticeSheetForWelcome,
+  practiceSheetWelcomeLabel,
+  practiceSheetsPractisedSince,
+} from '@/lib/practice-sheets/types'
 import { prepRevisitWordLabels } from '@/lib/students/class-prep-extras'
 import { listTodaysClassLessonParts, todaysClassPartKindLabel } from '@/lib/students/todays-class-desk'
 import {
   clearMapBookOverlayOpenSession,
   readMapBookOverlaySession,
-  readMapBookOverlayOpenSession,
   writeMapBookOverlayOpenSession,
 } from '@/lib/students/map-book-overlay-session'
 import {
-  readMapWelcomeConsumed,
-  writeMapWelcomeConsumed,
-} from '@/lib/students/map-welcome-greeting-session'
-import {
   ensureStudentRecordsHydrated,
+  flushStudentRecordsToDisk,
   STUDENT_RECORDS_HYDRATED_EVENT,
 } from '@/lib/local-data/student-records-client'
 import { isBookOverlayKeyboardTypingTarget } from '@/lib/books/book-overlay-keyboard-guards'
@@ -55,9 +77,9 @@ import {
   getStudentProfileView,
   getStudentSectionOptions,
   getStudentTeachingOpenPdfPageForBookUnit,
-  getStudentWordReviewView,
   resolveBookOverlayClassSessionId,
   resolveClassTeachingBookUnit,
+  setStudentNextClassStartAtPdfPage,
   STUDENT_LOCAL_DATA_CHANGED_EVENT,
 } from '@/lib/students/selectors'
 import { StudentRewardBurstProvider, useStudentRewardBurst } from '@/components/students/student-reward-burst-context'
@@ -106,6 +128,8 @@ function StudentFullscreenMapRouteClientContent({
   /** Bumps when class status changes on this route (e.g. soft auto-start). */
   const [profileTick, setProfileTick] = useState(0)
   const [prepExitBusy, setPrepExitBusy] = useState<'save' | 'leave' | null>(null)
+  const [prepStartHereBusy, setPrepStartHereBusy] = useState(false)
+  const [prepReadingPlace, setPrepReadingPlace] = useState<BookReaderPlace | null>(null)
   const [checksPrepOpen, setChecksPrepOpen] = useState(openChecksPrep)
   /** Mounts overlay off-screen on map enter so PDF + first spread render before the user opens the book. */
   const [bookWarmArmed, setBookWarmArmed] = useState(false)
@@ -117,11 +141,12 @@ function StudentFullscreenMapRouteClientContent({
   const [userOpenPending, setUserOpenPending] = useState(false)
   /** User chose to reveal the warmed book overlay. */
   const [bookOpenPresented, setBookOpenPresented] = useState(false)
-  /**
-   * Class-start welcome on the book shelf. Once a book has been opened this visit,
-   * closing the book returns to a quiet "pick a book" shelf instead of re-welcoming.
-   */
-  const [showClassStartWelcome, setShowClassStartWelcome] = useState(true)
+  /** Desk / warm-up surface while the book is closed. */
+  const [welcomeSurface, setWelcomeSurface] = useState<WelcomeClassSurface>('desk')
+
+  useEffect(() => {
+    setWelcomeSurface('desk')
+  }, [studentId, activeClassSessionId])
   /** Student-facing end-of-class goodbye (after manual End class). */
   const [classWrapSummary, setClassWrapSummary] = useState<ReadingCheckClassWrapSummary | null>(null)
   const [launcherCovers, setLauncherCovers] = useState<SimpleBookLaunchCover[]>([])
@@ -130,6 +155,9 @@ function StudentFullscreenMapRouteClientContent({
   const [chosenUnitId, setChosenUnitId] = useState<string | null>(() => preferUnitId?.trim() || null)
   /** Lesson board open (not minimized) — class chrome stays under the book/board stack. */
   const [lessonBoardOpen, setLessonBoardOpen] = useState(false)
+  /** WELCOME Extra practice line: open list once the book is presented. */
+  const [preferExtraPractice, setPreferExtraPractice] = useState(false)
+  const practiceSheets = usePracticeSheets()
 
   const mapBookChromeOpen = bookOpenPresented
   /** Above the book only while the board is not covering the center. */
@@ -196,17 +224,12 @@ function StudentFullscreenMapRouteClientContent({
     if (!isHydrated || !recordsReady) return
     const student = getStudentProfileView(studentId)
     if (!student) return
-    const session = activeClassSessionId
-      ? student.scheduledClasses?.find((s) => s.id === activeClassSessionId)
-      : undefined
-    const isPrep =
-      Boolean(session) && (session?.status === 'planned' || session?.status === 'prepared')
-    const hasAssignedBook = inClassBookIds(student.assignedBookIds, student.bookAssignmentStatus).length > 0
-    const autoOpen = openBookOnEnter || (isPrep && hasAssignedBook)
+    /** Prep and live both land on the desk; only `?openBook=1` auto-opens the book. */
+    const autoOpen = openBookOnEnter
     const savedBookSession =
       !activeClassSessionId ? readMapBookOverlaySession(studentId) : null
     // Restore a prior open only on a bare map return — not when entering a class
-    // (shelf/welcome should lead; stale open often pointed at the wrong unit).
+    // (desk should lead; stale open often pointed at the wrong unit).
     const restoringBook =
       !activeClassSessionId && Boolean(savedBookSession?.open)
     const restoredBookId = savedBookSession?.bookId ?? null
@@ -218,69 +241,13 @@ function StudentFullscreenMapRouteClientContent({
       setChosenBookId(preferBookId?.trim() || null)
       setChosenUnitId(preferUnitId?.trim() || null)
     }
-    const welcomeAlreadyUsed = readMapWelcomeConsumed(studentId, activeClassSessionId ?? null)
     setBookWarmArmed(true)
     setBookPagesReady(false)
     setBookOpenPresented(false)
     setUserOpenPending(false)
     setBookOpenAttempted(autoOpen || restoringBook)
-    // Prep never uses student welcome. Live: ceremony until a book is opened this class.
-    setShowClassStartWelcome(
-      !isPrep && !(welcomeAlreadyUsed || restoringBook || autoOpen),
-    )
+    setWelcomeSurface('desk')
   }, [isHydrated, recordsReady, studentId, activeClassSessionId, openBookOnEnter, preferBookId, preferUnitId])
-
-  /**
-   * When soft auto-start flips prep → live on the same route, show the student welcome
-   * (unless this live class already used it, or the book is already / about to be open).
-   */
-  useEffect(() => {
-    if (!isHydrated || !recordsReady) return
-    const student = getStudentProfileView(studentId)
-    if (!student) return
-    const session = activeClassSessionId
-      ? student.scheduledClasses?.find((s) => s.id === activeClassSessionId)
-      : undefined
-    if (session?.status !== 'in_progress') return
-    if (readMapWelcomeConsumed(studentId, activeClassSessionId ?? null)) {
-      setShowClassStartWelcome(false)
-      return
-    }
-    if (
-      bookOpenPresented ||
-      bookOpenAttempted ||
-      readMapBookOverlayOpenSession(studentId) ||
-      openBookOnEnter
-    ) {
-      if (bookOpenPresented) {
-        writeMapWelcomeConsumed(studentId, activeClassSessionId ?? null)
-      }
-      setShowClassStartWelcome(false)
-      return
-    }
-    setShowClassStartWelcome(true)
-  }, [
-    isHydrated,
-    recordsReady,
-    studentId,
-    activeClassSessionId,
-    profileTick,
-    bookOpenPresented,
-    bookOpenAttempted,
-    openBookOnEnter,
-  ])
-
-  /** After the book is shown once in a live class, remember so returns to the shelf stay quiet. */
-  useEffect(() => {
-    if (!bookOpenPresented) return
-    const student = getStudentProfileView(studentId)
-    const session = activeClassSessionId
-      ? student?.scheduledClasses?.find((s) => s.id === activeClassSessionId)
-      : undefined
-    if (session?.status !== 'in_progress') return
-    writeMapWelcomeConsumed(studentId, activeClassSessionId ?? null)
-    setShowClassStartWelcome(false)
-  }, [bookOpenPresented, studentId, activeClassSessionId])
 
   const rewarmTeachingTarget = useCallback(
     (bookId: string, unitId: string) => {
@@ -391,10 +358,12 @@ function StudentFullscreenMapRouteClientContent({
       router.push(`/students/${encodeURIComponent(studentId)}?tab=classes`)
       return
     }
+    setWelcomeSurface('desk')
     setBookOpenPresented(false)
     setBookOpenAttempted(false)
     setUserOpenPending(false)
     setLessonBoardOpen(false)
+    setPreferExtraPractice(false)
   }, [activeClassSessionId, router, studentId])
 
   const handleClassEndedWrap = useCallback(
@@ -480,6 +449,57 @@ function StudentFullscreenMapRouteClientContent({
       window.removeEventListener(STUDENT_RECORDS_HYDRATED_EVENT, onHydrated)
     }
   }, [])
+
+  useEffect(() => {
+    void hydrateLessonVaultFromDisk()
+  }, [])
+
+  const vaultCards = useSyncExternalStore(
+    subscribeLessonVault,
+    () => getLessonVaultCardsForStudent(studentId),
+    () => EMPTY_LESSON_VAULT_CARDS,
+  )
+
+  const welcomeSoftTiles = useMemo(() => {
+    const record = getStudents().find((row) => row.id === studentId)
+    const previous = classroomHomePreviousCompletedClass(
+      record?.scheduledClasses ?? [],
+      activeClassSessionId,
+    )
+    const scope = classroomHomeWelcomeWarmupScope(previous)
+    return listWelcomeSoftWordTiles({
+      cards: vaultCards,
+      hidden: sanitizeWordReviewHidden(record?.wordReviewHidden),
+      cap: REVIEW_WORD_CAP,
+      lastLesson: scope.lastLesson,
+      lastClassWindow: scope.lastClassWindow,
+    })
+  }, [studentId, vaultCards, profileTick, activeClassSessionId])
+  const welcomeSoftWords = useMemo(
+    () => welcomeSoftTiles.map((tile) => tile.word),
+    [welcomeSoftTiles],
+  )
+  const welcomeVaultWords = useMemo(() => {
+    const record = getStudents().find((row) => row.id === studentId)
+    return listWelcomeVaultWordTiles({
+      cards: vaultCards,
+      hidden: sanitizeWordReviewHidden(record?.wordReviewHidden),
+    })
+  }, [studentId, vaultCards, profileTick])
+  const welcomePrep = activeClassSessionId
+    ? getStudents()
+        .find((row) => row.id === studentId)
+        ?.scheduledClasses?.find((session) => session.id === activeClassSessionId)?.welcomePrep
+    : undefined
+  const welcomeCards = useMemo(
+    () =>
+      resolveWelcomePrepTiles({
+        prep: welcomePrep,
+        automatic: welcomeSoftTiles,
+        vault: welcomeVaultWords,
+      }),
+    [welcomePrep, welcomeSoftTiles, welcomeVaultWords],
+  )
 
   /** Keep the route from scrolling the document; wheel/trackpad and mobile overscroll were revealing the page behind the map. */
   useEffect(() => {
@@ -574,6 +594,10 @@ function StudentFullscreenMapRouteClientContent({
     void ensureReactPdfWorker().catch(() => {})
   }, [isHydrated, recordsReady, studentId, preferBookId, preferUnitId, chosenBookId, chosenUnitId, profileTick, activeClassSessionId])
 
+  const handlePrepReadingPlaceChange = useCallback((place: BookReaderPlace | null) => {
+    setPrepReadingPlace(place)
+  }, [])
+
   if (!isHydrated || !recordsReady) {
     return (
       <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-6">
@@ -610,25 +634,44 @@ function StudentFullscreenMapRouteClientContent({
   const shelfTone: BookLaunchShelfTone = showClassWrap
     ? 'wrap'
     : isLive
-      ? showClassStartWelcome
-        ? 'welcome'
-        : 'pick'
+      ? 'welcome'
       : 'prep'
 
   const todayCover = launcherCovers.find((cover) => cover.isTodayPlan) ?? launcherCovers[0]
 
-  const wordReview = getStudentWordReviewView(studentId)
-  const needsPracticeWords =
-    'error' in wordReview ? [] : wordReview.needsPractice.map((row) => row.word)
   const lastTime = classroomHomeLastTime({
     sessions: student.scheduledClasses,
     currentSessionId: activeClassSessionId,
-    needsPracticeWords,
+    needsPracticeWords: welcomeSoftWords,
   })
   const streakCount = classroomHomeCompletedStreak(student.scheduledClasses)
 
-  /** Welcome / map exit — teacher plan (not the student-facing profile). */
-  const mapExitHref = `/students/${encodeURIComponent(studentId)}?tab=classes`
+  /** Welcome / map exit — back to this student’s home (Now). */
+  const mapExitHref = `/students/${encodeURIComponent(studentId)}?tab=now`
+
+  function handleSetPrepStartHere() {
+    if (prepExitBusy || prepStartHereBusy || !prepReadingPlace) return
+    setPrepStartHereBusy(true)
+    try {
+      const result = setStudentNextClassStartAtPdfPage(
+        studentId,
+        prepReadingPlace,
+        getBooksLibraryCached(),
+      )
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      void flushStudentRecordsToDisk()
+      toast.success(
+        result.mappedPage != null
+          ? `Next class opens here · p. ${result.mappedPage}`
+          : 'Next class opens here',
+      )
+    } finally {
+      setPrepStartHereBusy(false)
+    }
+  }
 
   async function handleSaveAndExitPrep() {
     if (prepExitBusy) return
@@ -702,6 +745,33 @@ function StudentFullscreenMapRouteClientContent({
         })
       : [],
   }
+  const welcomePracticePick = practiceSheets.hydrated
+    ? pickPracticeSheetForWelcome(
+        practiceSheets.sheets,
+        (sheetId) => practiceSheets.getResult(student.id, sheetId),
+        { bookId: teachingBookId, unitId: teachingUnitId },
+      )
+    : null
+  const welcomeExtraPractice =
+    !showClassWrap && welcomePracticePick
+      ? {
+          title: practiceSheetWelcomeLabel(welcomePracticePick.sheet),
+          stillToTry: welcomePracticePick.stillToTry,
+          onOpen: () => {
+            setPreferExtraPractice(true)
+            handleOpenDefaultBook()
+          },
+        }
+      : null
+  const practisedThisClassLine = formatPracticeSheetsPractisedLine(
+    practiceSheetsPractisedSince(
+      practiceSheets.sheets,
+      (sheetId) => practiceSheets.getResult(student.id, sheetId),
+      activeSession?.classStartedAt,
+      3,
+      { bookId: teachingBookId, unitId: teachingUnitId },
+    ),
+  )
   const review = showClassWrap
     ? buildClassroomHomeReview({
         startedAt: activeSession?.classStartedAt,
@@ -711,7 +781,8 @@ function StudentFullscreenMapRouteClientContent({
         practiced: todayLesson.lines,
         learnedWords: activeSession?.learnedWords,
         answers: classWrapSummary,
-        reviewWords: needsPracticeWords,
+        reviewWords: welcomeSoftWords,
+        extraPracticeLine: practisedThisClassLine,
       })
     : null
 
@@ -720,7 +791,7 @@ function StudentFullscreenMapRouteClientContent({
       className={cn(
         'fixed inset-0 z-0 overflow-hidden overscroll-none',
         FULLSCREEN_CLASS_SCOPE,
-        mapBookChromeOpen || (isPrepMode && !showClassWrap)
+        mapBookChromeOpen || isPrepMode || isLive || showClassWrap
           ? 'bg-[var(--book-reading-mat)]'
           : 'bg-background',
       )}
@@ -734,6 +805,11 @@ function StudentFullscreenMapRouteClientContent({
           assignedBookIds={student.assignedBookIds}
           /** Book open → prep-style live capsule; Welcome → soft timer + End + … */
           elevated={classChromeElevated}
+          deskTimer={
+            !mapBookChromeOpen &&
+            !showClassWrap &&
+            shelfTone === 'welcome'
+          }
           onClassEnded={handleClassEndedWrap}
         />
       ) : null}
@@ -745,6 +821,9 @@ function StudentFullscreenMapRouteClientContent({
           exitBusy={prepExitBusy}
           onSaveAndExit={() => void handleSaveAndExitPrep()}
           onExitWithoutSave={() => void handleExitPrepWithoutSave()}
+          onSetStartHere={handleSetPrepStartHere}
+          setStartHereBusy={prepStartHereBusy}
+          setStartHereDisabled={!prepReadingPlace}
         />
       ) : null}
       {challengeMapLayerEnabled && !showClassWrap ? (
@@ -752,18 +831,6 @@ function StudentFullscreenMapRouteClientContent({
           <div className="map-viewport-bottom-shadow" aria-hidden />
           <StudentMapTab key={student.id} student={student} fullscreen introMode={introMode} />
         </div>
-      ) : isPrepMode && !showClassWrap ? (
-        !mapBookChromeOpen && launcherCovers.length === 0 ? (
-          <div className="flex h-full min-h-0 w-full items-center justify-center px-6">
-            <p className="text-sm text-muted-foreground">
-              No book assigned. Assign one on the student page, then Prepare again.
-            </p>
-          </div>
-        ) : !mapBookChromeOpen ? (
-          <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-            Opening book…
-          </p>
-        ) : null
       ) : (
         <SimpleBookLaunchShell
           exitHref={mapExitHref}
@@ -780,8 +847,25 @@ function StudentFullscreenMapRouteClientContent({
           onWrapDone={handleWrapDone}
           todayLesson={todayLesson}
           lastTime={lastTime}
+          softWords={welcomeCards}
+          welcomeLetterMode={welcomePrep?.letterMode ?? 'some'}
+          welcomeShowChinese={welcomePrep?.showChinese ?? true}
+          welcomeVaultWords={welcomeVaultWords}
+          onWelcomePrepChange={(next) => {
+            if (!activeClassSessionId) return
+            const result = updateStudentClassPrep(studentId, activeClassSessionId, { welcomePrep: next })
+            if (!result.ok) {
+              toast.error(result.error)
+              return
+            }
+            setProfileTick((n) => n + 1)
+          }}
           streakCount={streakCount}
           review={review}
+          extraPractice={welcomeExtraPractice}
+          welcomeSurface={welcomeSurface}
+          onWelcomeSurfaceChange={setWelcomeSurface}
+          resumeBookId={teachingBookId}
         />
       )}
       {challengeMapLayerEnabled && !showClassWrap ? (
@@ -813,6 +897,7 @@ function StudentFullscreenMapRouteClientContent({
         isPrepMode={isPrepMode}
         preferBookId={teachingBookId}
         preferUnitId={teachingUnitId}
+        preferExtraPractice={preferExtraPractice}
         open={bookWarmArmed}
         presented={bookOpenPresented}
         onBookReadyToPresent={handleBookReadyToPresent}
@@ -820,7 +905,9 @@ function StudentFullscreenMapRouteClientContent({
         onBookOpenPaintTimeout={handleBookOpenPaintTimeout}
         onLessonBoardOpenChange={setLessonBoardOpen}
         onSwitchTeachingBook={handleSwitchTeachingBook}
+        onReadingPlaceChange={isPrepMode ? handlePrepReadingPlaceChange : undefined}
         onClose={handleBookClose}
+        onOpenOpening={isLive ? handleBookClose : undefined}
       />
     </div>
   )

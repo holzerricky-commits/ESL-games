@@ -84,6 +84,8 @@ export type LessonVaultSaveInput = LessonVaultLessonRef & {
   imageUrl?: string
   /** Optional gloss on create / fill-if-empty on update (e.g. vocab seed). */
   meaning?: string
+  /** Optional Simplified Chinese from Translate; set on create, fill-if-empty on update. */
+  chinese?: string
 }
 
 export function emptyLessonVaultDiskPayload(): LessonVaultDiskPayload {
@@ -205,7 +207,11 @@ export function cardsForLessons(
   return out
 }
 
-/** Adds a card, or updates the existing card when the same dictionary word is already in that lesson. */
+/**
+ * One card per dictionary word per student.
+ * Same lesson → refresh sentence / empty fields.
+ * Already saved in another lesson → reuse that card (keep its lesson home); drop extra duplicates.
+ */
 export function upsertLessonVaultCard(
   cards: readonly LessonVaultCard[],
   input: LessonVaultSaveInput,
@@ -215,27 +221,44 @@ export function upsertLessonVaultCard(
   const word = dictionaryForm(input.word, sentence)
   const imageUrl = input.imageUrl?.trim() ?? ''
   const key = wordKey(word)
-  const index = cards.findIndex((card) => isCardInLesson(card, input) && wordKey(card.word) === key)
   const meaning = (input.meaning ?? '').replace(/\s+/g, ' ').trim()
-  if (index >= 0) {
-    const prev = cards[index]!
+  const chinese = (input.chinese ?? '').replace(/\s+/g, ' ').trim()
+
+  const matches = cards
+    .map((card, index) => ({ card, index }))
+    .filter(({ card }) => wordKey(card.word) === key)
+
+  if (matches.length > 0) {
+    const sameLesson = matches.find(({ card }) => isCardInLesson(card, input))
+    const keep = sameLesson ?? pickCanonicalVaultMatch(matches)
+    const prev = keep.card
+    const inSameLesson = isCardInLesson(prev, input)
     const card: LessonVaultCard = {
       ...prev,
       word: preferredVaultWord(prev.word, word),
       sentence: sentence || prev.sentence,
       meaning: prev.meaning.trim() || meaning,
+      chinese: prev.chinese.trim() || chinese,
       imageUrl: prev.imageUrl || imageUrl,
       pictureSource: prev.imageUrl ? prev.pictureSource : imageUrl ? 'search' : '',
-      partId: input.partId,
-      partTitle: input.partTitle,
-      lessonTitle: input.lessonTitle || prev.lessonTitle,
-      pdfPage: input.pdfPage,
+      // Same lesson: refresh part / page / title. Other lesson: keep the card's home.
+      ...(inSameLesson
+        ? {
+            partId: input.partId,
+            partTitle: input.partTitle,
+            lessonTitle: input.lessonTitle || prev.lessonTitle,
+            pdfPage: input.pdfPage,
+          }
+        : {}),
       updatedAt: options.now,
     }
-    const next = [...cards]
-    next[index] = card
+    const dropIds = new Set(matches.map(({ card: c }) => c.id).filter((id) => id !== prev.id))
+    const next = cards
+      .map((row, index) => (index === keep.index ? card : row))
+      .filter((row) => !dropIds.has(row.id))
     return { cards: next, mode: 'updated', card }
   }
+
   const card: LessonVaultCard = {
     id: options.createId(),
     bookId: input.bookId,
@@ -247,7 +270,7 @@ export function upsertLessonVaultCard(
     word,
     sentence,
     meaning,
-    chinese: '',
+    chinese,
     imageUrl,
     pictureSource: imageUrl ? 'search' : '',
     pictureChoices: [],
@@ -259,6 +282,21 @@ export function upsertLessonVaultCard(
     updatedAt: options.now,
   }
   return { cards: [...cards, card], mode: 'added', card }
+}
+
+/** Prefer a pictured card, then one with a meaning, then the oldest. */
+function pickCanonicalVaultMatch(
+  matches: readonly { card: LessonVaultCard; index: number }[],
+): { card: LessonVaultCard; index: number } {
+  return [...matches].sort((a, b) => {
+    const pic = Number(Boolean(b.card.imageUrl.trim())) - Number(Boolean(a.card.imageUrl.trim()))
+    if (pic) return pic
+    const gloss = Number(Boolean(b.card.meaning.trim())) - Number(Boolean(a.card.meaning.trim()))
+    if (gloss) return gloss
+    const created = Date.parse(a.card.createdAt) - Date.parse(b.card.createdAt)
+    if (Number.isFinite(created) && created) return created
+    return a.index - b.index
+  })[0]!
 }
 
 /**

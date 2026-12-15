@@ -16,9 +16,11 @@ import {
 import { searchVaultPictures } from '@/lib/lesson-vault/picture-search'
 import {
   arasaacChoices,
+  clipartFreeChoices,
   fluentChoices,
   isAllowedPictureUrl,
   mergePictureChoices,
+  pastelkiChoices,
   pixabayChoice,
 } from '@/lib/lesson-vault/picture-sources'
 import { MAX_PICTURE_CHOICES, type LessonVaultPictureChoice } from '@/lib/lesson-vault/types'
@@ -136,14 +138,21 @@ export async function downloadPictureChoice(url: string): Promise<{ bytes: Uint8
   }
 }
 
-/** Candidate pictures for a word: learner pictograms, then emoji icons, then Pixabay cartoons. */
+/** Candidate pictures: Pastelki → Clipart.Free → ARASAAC → Fluent emoji → Pixabay. */
 async function gatherChoices(word: string, plan: VaultPicturePlan, forceSearch: boolean) {
   const keyword = plan.keyword || normalizePlanWord(word)
   const picturable = plan.picturable || forceSearch
   // Pixabay scores tags against this word, so it must appear in the phrase's wording.
   const stockWord = (plan.phrase || '').toLowerCase().includes(keyword) ? keyword : normalizePlanWord(word)
   const pixabayKey = process.env.PIXABAY_API_KEY?.trim()
-  const [arasaac, fluent, pixabay] = await Promise.all([
+  const clipartKey = process.env.CLIPART_FREE_API_KEY?.trim()
+  const [pastelki, clipart, arasaac, fluent, pixabay] = await Promise.all([
+    picturable
+      ? withTimeout(pastelkiChoices(keyword, fetchJson, 3), SOURCE_TIMEOUT_MS, [])
+      : Promise.resolve([] as LessonVaultPictureChoice[]),
+    picturable
+      ? withTimeout(clipartFreeChoices(keyword, fetchJson, { limit: 3, apiKey: clipartKey }), SOURCE_TIMEOUT_MS, [])
+      : Promise.resolve([] as LessonVaultPictureChoice[]),
     withTimeout(arasaacChoices(keyword, fetchJson, { limit: 3, fuzzy: picturable }), SOURCE_TIMEOUT_MS, []),
     picturable ? withTimeout(fluentChoices(keyword, fetchJson, 2), SOURCE_TIMEOUT_MS, []) : Promise.resolve([]),
     picturable && pixabayKey
@@ -159,8 +168,8 @@ async function gatherChoices(word: string, plan: VaultPicturePlan, forceSearch: 
   return {
     keyword,
     picturable,
-    counts: `arasaac ${arasaac.length}, emoji ${fluent.length}, pixabay ${pixabay.length}`,
-    choices: mergePictureChoices({ arasaac, fluent, pixabay }, MAX_PICTURE_CHOICES),
+    counts: `pastelki ${pastelki.length}, clipart ${clipart.length}, arasaac ${arasaac.length}, emoji ${fluent.length}, pixabay ${pixabay.length}`,
+    choices: mergePictureChoices({ pastelki, clipart, arasaac, fluent, pixabay }, MAX_PICTURE_CHOICES),
   }
 }
 

@@ -1,0 +1,252 @@
+{
+  "storyId": "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-fb038f1e",
+  "bookId": "journeys-g3-book-1",
+  "unitId": "unit-3-3e7eaa87",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-e083fff5",
+      "label": "Who suggested cooking?",
+      "displayPage": 492,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 500,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-412956bf",
+          "kind": "true_false",
+          "prompt": "Mr. Quimby suggested that Beezus and Ramona cook dinner themselves.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "After Beezus and Ramona refuse to eat tongue for dinner, Mr. Quimby suggests the girls cook dinner themselves the very next night.",
+          "evidenceHighlight": "Mr. Quimby suggests the girls cook dinner themselves"
+        }
+      ]
+    },
+    {
+      "id": "stop-0934d569",
+      "label": "Ramona 'forgets' dinner",
+      "displayPage": 494,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 502,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-2ac2456c",
+          "kind": "mcq",
+          "prompt": "Why did Ramona pretend to forget about cooking dinner?",
+          "choices": [
+            "She was really busy roller skating.",
+            "She hoped her father would forget about it.",
+            "She wanted to surprise her parents.",
+            "She didn't know what to cook."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "\"Aren't you forgetting something?\" he asked. \"What?\" asked Ramona, knowing very well what. \"Dinner,\" he said. The question that had hung in the air all day was answered. The matter was settled.",
+          "evidenceHighlight": "\"What?\" asked Ramona, knowing very well what."
+        }
+      ]
+    },
+    {
+      "id": "stop-aeaa1d00",
+      "label": "Starting dinner",
+      "displayPage": 495,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 503,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-839f2dd2",
+          "kind": "mcq",
+          "prompt": "After Ramona told Beezus they were 'stuck,' what did they do first?",
+          "choices": [
+            "They called their mother for help.",
+            "They went into the kitchen and opened the refrigerator.",
+            "They decided to order pizza.",
+            "They started making place cards."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "\"We're stuck,\" Ramona told Beezus. \"Now we can stop being so good.\" The sisters went into the kitchen, shut the door, and opened the refrigerator.",
+          "evidenceHighlight": "The sisters went into the kitchen, shut the door, and opened the refrigerator."
+        }
+      ]
+    },
+    {
+      "id": "stop-65e53436",
+      "label": "Peeling chicken skin",
+      "displayPage": 498,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 506,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-de13ba84",
+          "kind": "mcq",
+          "prompt": "What comparison does the author use to describe how the sisters peeled the chicken skin?",
+          "choices": [
+            "They peeled it like an apple.",
+            "They played tug-of-war with each thigh.",
+            "They scraped it off like carrots.",
+            "They pulled it off like a bandage."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Both pulled, and the skin peeled away. They played tug-of-war with each thigh, leaving a sad-looking heap of skins on the counter and a layer of chicken thighs in the glass dish.",
+          "evidenceHighlight": "They played tug-of-war with each thigh"
+        }
+      ]
+    },
+    {
+      "id": "stop-18251af6",
+      "label": "Beezus hides the mess",
+      "displayPage": 501,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 509,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-e26c075e",
+          "kind": "true_false",
+          "prompt": "When Mr. Quimby asked what was going on in the kitchen, Beezus told him the full truth.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "The kitchen door opened a crack. \"What's going on in there?\" inquired Mr. Quimby. Beezus hurled herself against the door. \"You stay out!\" she ordered. \"Dinner is going to be a surprise!\"",
+          "evidenceHighlight": "\"Dinner is going to be a surprise!\""
+        }
+      ]
+    },
+    {
+      "id": "stop-79a39da3",
+      "label": "Corn bread problem",
+      "displayPage": 503,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 511,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-e247addf",
+          "kind": "mcq",
+          "prompt": "What problem did the girls have with baking the corn bread?",
+          "choices": [
+            "They didn't have enough cornmeal.",
+            "The recipe was too hard to read.",
+            "It needed a different oven temperature than the chicken.",
+            "They forgot to add eggs."
+          ],
+          "correctIndex": 2,
+          "correctTrue": null,
+          "evidenceSnippet": "Another calamity. The corn bread should bake at 400 degrees, a higher temperature than that needed for the chicken. What was Ramona to do?",
+          "evidenceHighlight": "The corn bread should bake at 400 degrees, a higher temperature than that needed for the chicken."
+        }
+      ]
+    },
+    {
+      "id": "stop-ede2c6ec",
+      "label": "Dinner served",
+      "displayPage": 505,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 513,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-36b070f2",
+          "kind": "true_false",
+          "prompt": "When dinner was served, the girls felt very relaxed and confident.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "At last their dinner was served, the dining-room light turned off, dinner announced, and the cooks, tense with anxiety that was hidden by candlelight, fell into their chairs as their parents seated themselves.",
+          "evidenceHighlight": "tense with anxiety"
+        }
+      ]
+    },
+    {
+      "id": "stop-e491d6b7",
+      "label": "Parents taste dinner",
+      "displayPage": 506,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 514,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-a1b3d0b4",
+          "kind": "mcq",
+          "prompt": "What did Mr. Quimby say after taking his first bite of chicken?",
+          "choices": [
+            "\"This is awful!\"",
+            "\"Why this is good!\"",
+            "\"It tastes like tongue.\"",
+            "\"It needs more salt.\""
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "He chewed thoughtfully and said with more surprise than necessary, “Why this is good!\"",
+          "evidenceHighlight": "“Why this is good!\""
+        }
+      ]
+    },
+    {
+      "id": "stop-31825ecd",
+      "label": "Mr. Quimby washes dishes",
+      "displayPage": 508,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 516,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-1f138604",
+          "kind": "true_false",
+          "prompt": "Mr. Quimby offered to wash the dishes because he wanted to find the mess the girls made.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "\"You cooks have worked so hard,\" said Mr. Quimby, \"that I'm going to wash the dishes. I'll even finish clearing the table.\"",
+          "evidenceHighlight": "\"You cooks have worked so hard,\" said Mr. Quimby"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-11-13T11:42:37.796Z",
+  "approvedAt": "2026-11-13T11:42:37.796Z",
+  "autoApprovedAt": "2026-11-13T11:42:37.796Z"
+}

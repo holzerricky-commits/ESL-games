@@ -135,13 +135,15 @@ export function useWhiteboardInkSession({
     const docBeforeMerge = store.getState().doc
     const mergedDoc = mergeLegacyInkIntoLessonBoardSession(docBeforeMerge, legacy)
     store.replaceDoc(mergedDoc)
-    store.markClean()
+    // markClean before checkpoint made checkpointNow a no-op, so a bad merge never got rewritten.
     if (lessonBoardSessionInkChanged(docBeforeMerge, mergedDoc)) {
       store.checkpointNow()
+    } else {
+      store.markClean()
     }
 
     const docAfterInk = store.getState().doc
-    const firstPage = docAfterInk.pages[0]
+    const firstPage = docAfterInk.pages.length === 1 ? docAfterInk.pages[0] : null
     if (firstPage) {
       const pageKey = lessonBoardPageStorageKey(trimmedKey, firstPage.id)
       if (pageKey !== trimmedKey) {
@@ -208,9 +210,9 @@ export function useWhiteboardInkSession({
 
     return () => {
       unsub()
-      const doc = whiteboardSessionDocRef.current
+      store.checkpointNow()
+      const doc = store.getState().doc
       if (doc) {
-        store.checkpointNow()
         flushWhiteboardSessionDocumentToLegacyStorage({
           doc,
           studentId,

@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import type { StudentProgressRecord, StudentRecord } from '@/lib/types'
-import { STUDENT_PROGRESS_JSON_PATH, STUDENT_RECORDS_DIR, STUDENTS_JSON_PATH } from './student-records-paths'
+import { writeJsonFileAtomic } from '@/lib/local-data/write-json-file-atomic'
+import { STUDENT_PROGRESS_JSON_PATH, STUDENTS_JSON_PATH } from './student-records-paths'
 
 let writeQueue = Promise.resolve()
 
@@ -20,13 +21,6 @@ async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
   } catch {
     return fallback
   }
-}
-
-async function writeJsonFileAtomic(path: string, value: unknown): Promise<void> {
-  await mkdir(STUDENT_RECORDS_DIR, { recursive: true })
-  const tmp = `${path}.tmp`
-  await writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
-  await rename(tmp, path)
 }
 
 function dedupeStudents(parsed: StudentRecord[]): StudentRecord[] {

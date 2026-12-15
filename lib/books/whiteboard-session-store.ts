@@ -71,11 +71,106 @@ function withLessonBoardPageApi(
     applyDoc(syncLessonBoardCommandsToActivePage({ ...doc, commands: [...commands] }))
   }
 
+  /** Pen, eraser, undo, and moves update root `commands` only. Copy them onto the active page before anything else can save that list onto a different page. */
+  const syncActivePageIfRevisionChanged = (revisionBefore: number) => {
+    const doc = store.getState().doc
+    if (doc.meta.revision === revisionBefore) return
+    applyDoc(doc)
+  }
+
   return {
     ...store,
     appendCommand: (cmd) => {
       store.appendCommand(cmd)
       applyDoc(store.getState().doc)
+    },
+    appendPenWithAutoGroup: (cmd, opts) => {
+      const revisionBefore = store.getState().doc.meta.revision
+      store.appendPenWithAutoGroup(cmd, opts)
+      syncActivePageIfRevisionChanged(revisionBefore)
+    },
+    commitEraserLine: (points, widthScale) => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.commitEraserLine(points, widthScale)
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    clearCommands: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      store.clearCommands()
+      syncActivePageIfRevisionChanged(revisionBefore)
+    },
+    deleteSelected: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.deleteSelected()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    moveSelectedBy: (dx, dy) => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.moveSelectedBy(dx, dy)
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    alignSelected: (axis) => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.alignSelected(axis)
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    commitNudgePreview: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.commitNudgePreview()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    pasteFromClipboard: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.pasteFromClipboard()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    duplicateSelected: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.duplicateSelected()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    moveSelectedForward: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.moveSelectedForward()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    moveSelectedBackward: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.moveSelectedBackward()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    toggleGroupSelected: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.toggleGroupSelected()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    removeFromGroupSelected: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.removeFromGroupSelected()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    undo: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.undo()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
+    },
+    redo: () => {
+      const revisionBefore = store.getState().doc.meta.revision
+      const changed = store.redo()
+      if (changed) syncActivePageIfRevisionChanged(revisionBefore)
+      return changed
     },
     setCommands: (commands) => {
       store.setCommands(commands)

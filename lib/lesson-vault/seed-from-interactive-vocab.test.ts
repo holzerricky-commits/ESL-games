@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { seedVaultCardsFromInteractiveVocab } from '@/lib/lesson-vault/seed-from-interactive-vocab'
+import {
+  seedPartsFromTargetVocabulary,
+  seedVaultCardsFromInteractiveVocab,
+} from '@/lib/lesson-vault/seed-from-interactive-vocab'
 import { upsertLessonVaultCard } from '@/lib/lesson-vault/types'
 
 const ref = {
@@ -137,5 +140,61 @@ describe('seedVaultCardsFromInteractiveVocab', () => {
       opts(),
     )
     expect(result.cards[0]!.pdfPage).toBe(12)
+  })
+})
+
+describe('seedPartsFromTargetVocabulary', () => {
+  it('maps lesson-frame headwords into a vocab seed part', () => {
+    const parts = seedPartsFromTargetVocabulary({
+      partId: 'vocab',
+      partTitle: 'Vocabulary',
+      pdfPage: 20,
+      words: ['actions', ' afraid ', '', 'depend'],
+    })
+    expect(parts).toHaveLength(1)
+    expect(parts[0]!.words.map((w) => w.word)).toEqual(['actions', 'afraid', 'depend'])
+    expect(parts[0]!.pdfPage).toBe(20)
+  })
+
+  it('seeds vault cards from targetVocabulary headwords', () => {
+    let n = 0
+    const parts = seedPartsFromTargetVocabulary({
+      partId: 'vocab',
+      partTitle: 'Vocabulary',
+      pdfPage: 20,
+      words: ['rescue', 'secret'],
+      examplesByWord: { rescue: 'They will rescue the bird.' },
+    })
+    const result = seedVaultCardsFromInteractiveVocab(
+      [],
+      { ...ref, parts },
+      { now: 't0', createId: () => `id-${++n}` },
+    )
+    expect(result.added).toHaveLength(2)
+    expect(result.cards.map((c) => c.word)).toEqual(['rescue', 'secret'])
+    expect(result.cards[0]!.meaning).toBe('')
+    expect(result.cards[0]!.sentence).toBe('They will rescue the bird.')
+    expect(result.cards[1]!.sentence).toBe('')
+    expect(result.cards[0]!.partId).toBe('vocab')
+  })
+
+  it('fills empty sentences on existing cards when page examples arrive', () => {
+    const existing = upsertLessonVaultCard(
+      [],
+      { ...ref, partId: 'vocab', partTitle: 'Vocabulary', word: 'rescue', sentence: '', pdfPage: 20 },
+      opts('keep'),
+    )
+    const parts = seedPartsFromTargetVocabulary({
+      partId: 'vocab',
+      partTitle: 'Vocabulary',
+      pdfPage: 20,
+      words: ['rescue'],
+      examplesByWord: { rescue: 'They will rescue the bird.' },
+    })
+    const result = seedVaultCardsFromInteractiveVocab(existing.cards, { ...ref, parts }, opts('new'))
+    expect(result.added).toHaveLength(0)
+    expect(result.cards).toHaveLength(1)
+    expect(result.cards[0]!.id).toBe('keep')
+    expect(result.cards[0]!.sentence).toBe('They will rescue the bird.')
   })
 })

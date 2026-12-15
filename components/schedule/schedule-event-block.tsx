@@ -1,5 +1,6 @@
 'use client'
 
+import { Gift } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   PX_PER_MINUTE,
@@ -46,6 +47,18 @@ export function ScheduleEventBlock({
     typeof row.session.durationMin === 'number' ? `${row.session.durationMin}m` : null
   const isLive = row.session.status === 'in_progress'
   const isCancelled = row.session.status === 'cancelled'
+  const isMissed = row.session.status === 'missed'
+  const isGift = row.session.chargeUsdCents === 0
+  const isDemo = row.session.demo === true
+  const statusSuffix = isLive
+    ? 'Live'
+    : isMissed
+      ? 'No show'
+      : isCancelled
+        ? 'Cancelled'
+        : isDemo
+          ? 'Demo'
+          : null
   const isCompact = heightPx < 42
   const safeLaneCount = Math.max(1, laneCount)
   const safeLaneIndex = Math.min(Math.max(0, laneIndex), safeLaneCount - 1)
@@ -56,14 +69,14 @@ export function ScheduleEventBlock({
     <div
       data-schedule-event-block
       className={cn(
-        'group absolute overflow-hidden rounded-xl chrome-motion',
+        'group absolute overflow-hidden rounded-md border',
         colors.bg,
-        isLive && 'bg-amber-500/30',
-        highlighted && 'brightness-[1.06]',
-        isKeyboardAdjusted && 'ring-1 ring-inset ring-[var(--brand-blue)]/45',
-        dimmed && 'opacity-40',
-        isDraggingSource && 'opacity-35',
-        'hover:z-30 hover:brightness-[0.97] focus-within:z-30',
+        colors.border,
+        colors.fg,
+        highlighted && 'ring-2 ring-[var(--brand-blue)] ring-offset-1 ring-offset-[var(--paper)]',
+        isKeyboardAdjusted && 'ring-2 ring-inset ring-white/70',
+        isDraggingSource ? 'opacity-35' : dimmed ? 'opacity-40' : null,
+        'hover:z-30 focus-within:z-30',
       )}
       style={{
         top: topPx,
@@ -74,17 +87,15 @@ export function ScheduleEventBlock({
         zIndex: isDraggingSource ? 5 : 10 + safeLaneIndex,
       }}
     >
-      <div className={cn('absolute inset-y-0.5 left-0.5 w-[3px] rounded-full', colors.accent)} aria-hidden />
-
       <div
         role="button"
         tabIndex={0}
         aria-label={ariaLabel}
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"
         className={cn(
-          'relative flex h-full min-w-0 flex-col justify-center py-0.5 pl-2.5 pr-2 text-left',
+          'relative flex h-full min-w-0 flex-col justify-center px-2 py-0.5 text-left select-none',
           draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand-blue)]/50',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70',
         )}
         onClick={(e) => {
           e.stopPropagation()
@@ -107,44 +118,36 @@ export function ScheduleEventBlock({
         }}
       >
         {isCompact ? (
-          <p className="truncate text-[12px] font-semibold leading-none tracking-tight text-foreground">
-            <span className={cn(isCancelled && 'line-through decoration-slate-500/70')}>
+          <p className="flex min-w-0 items-center gap-1 truncate text-[12px] font-semibold leading-none tracking-tight">
+            {isGift ? <Gift className="h-3 w-3 shrink-0" strokeWidth={2} aria-label="Gift" /> : null}
+            <span className={cn('truncate', isCancelled && 'line-through decoration-white/70')}>
               {row.studentName}
             </span>
-            {timeLabel ? (
-              <span className="font-medium text-muted-foreground"> · {timeLabel}</span>
-            ) : null}
-            {isLive ? (
-              <span className="font-semibold text-[color-mix(in_srgb,var(--brand-yellow)_80%,#1a1a18)]">
-                {' '}
-                · Live
-              </span>
+            {timeLabel ? <span className={cn('font-medium', colors.mutedFg)}> · {timeLabel}</span> : null}
+            {statusSuffix && (isLive || isMissed || isDemo) ? (
+              <span className="font-semibold"> · {statusSuffix}</span>
             ) : null}
           </p>
         ) : (
           <div className="min-w-0 leading-tight">
             <p
               className={cn(
-                'truncate text-[13px] font-semibold tracking-tight text-foreground',
-                isCancelled && 'line-through decoration-slate-500/70',
+                'flex min-w-0 items-center gap-1 truncate text-[13px] font-semibold tracking-tight',
+                isCancelled && 'line-through decoration-white/70',
               )}
             >
-              {row.studentName}
+              {isGift ? <Gift className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-label="Gift" /> : null}
+              <span className="truncate">{row.studentName}</span>
             </p>
-            <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-muted-foreground">
+            <p className={cn('mt-0.5 truncate text-[11px] font-medium tabular-nums', colors.mutedFg)}>
               {timeLabel}
               {durationLabel ? ` · ${durationLabel}` : null}
-              {isLive ? (
-                <span className="font-semibold text-[color-mix(in_srgb,var(--brand-yellow)_80%,#1a1a18)]">
-                  {' '}
-                  · Live
-                </span>
+              {statusSuffix && (isLive || isMissed || isDemo) ? (
+                <span className={cn('font-semibold', colors.fg)}> · {statusSuffix}</span>
               ) : null}
             </p>
             {keyboardHint ? (
-              <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--chrome-pill-active-fg)]">
-                {keyboardHint}
-              </p>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-white">{keyboardHint}</p>
             ) : null}
           </div>
         )}
@@ -175,24 +178,29 @@ export function ScheduleEventGhost({
   return (
     <div
       className={cn(
-        'pointer-events-none absolute left-1 right-1 z-30 overflow-hidden rounded-xl border border-dashed',
-        valid ? cn(colors.bg, colors.border) : 'border-[var(--brand-red)]/50 bg-[var(--brand-red)]/10',
+        'pointer-events-none absolute left-1 right-1 z-30 overflow-hidden rounded-md border border-dashed',
+        valid ? cn(colors.bg, colors.border, 'opacity-80', colors.fg) : 'border-[var(--brand-red)]/50 bg-[var(--brand-red)]/10',
       )}
       style={{ top: topPx, height: heightPx, minHeight: 24 }}
       aria-hidden
     >
-      <div className={cn('absolute inset-y-0.5 left-0.5 w-[3px] rounded-full', valid ? colors.accent : 'bg-[var(--brand-red)]')} />
-      <div className="flex h-full flex-col justify-center py-0.5 pl-2.5 pr-2 leading-tight">
+      <div className="flex h-full flex-col justify-center px-2 py-0.5 leading-tight">
         <p
           className={cn(
-            'truncate font-semibold tracking-tight text-foreground',
+            'truncate font-semibold tracking-tight',
+            valid ? null : 'text-foreground',
             isCompact ? 'text-[12px] leading-none' : 'text-[13px]',
           )}
         >
           {studentName}
         </p>
         {!isCompact ? (
-          <p className="mt-0.5 truncate text-[11px] font-medium text-muted-foreground">
+          <p
+            className={cn(
+              'mt-0.5 truncate text-[11px] font-medium',
+              valid ? colors.mutedFg : 'text-muted-foreground',
+            )}
+          >
             {label ?? (valid ? 'Drop to update weekly time' : 'Time not available')}
           </p>
         ) : null}

@@ -1,10 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import {
   emptyLessonVaultDiskPayload,
   normalizeLessonVaultDiskPayload,
   type LessonVaultDiskPayload,
 } from '@/lib/lesson-vault/types'
-import { LESSON_VAULT_JSON_PATH, STUDENT_RECORDS_DIR } from '@/lib/local-data/student-records-paths'
+import { LESSON_VAULT_JSON_PATH } from '@/lib/local-data/student-records-paths'
+import { writeJsonFileAtomic } from '@/lib/local-data/write-json-file-atomic'
 
 let writeQueue = Promise.resolve()
 
@@ -29,9 +30,6 @@ export async function readLessonVaultFromDisk(): Promise<LessonVaultDiskPayload>
 export async function writeLessonVaultToDisk(payload: LessonVaultDiskPayload): Promise<void> {
   const normalized = normalizeLessonVaultDiskPayload(payload)
   return enqueueWrite(async () => {
-    await mkdir(STUDENT_RECORDS_DIR, { recursive: true })
-    const tmp = `${LESSON_VAULT_JSON_PATH}.tmp`
-    await writeFile(tmp, JSON.stringify(normalized, null, 2), 'utf8')
-    await rename(tmp, LESSON_VAULT_JSON_PATH)
+    await writeJsonFileAtomic(LESSON_VAULT_JSON_PATH, normalized)
   })
 }

@@ -1,0 +1,117 @@
+{
+  "storyId": "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-ec21ea7a",
+  "bookId": "literature-anthology-g2",
+  "unitId": "unit-1-908992a7",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-4f269130",
+      "label": "Siberia weather",
+      "displayPage": 132,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 134,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-f6014e04",
+          "kind": "true_false",
+          "prompt": "Is the climate in Siberia very cold and harsh in the winter?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "In winter, the temperature is far below freezing. The wind is strong.",
+          "evidenceHighlight": "temperature is far below freezing"
+        }
+      ]
+    },
+    {
+      "id": "stop-5388a7e8",
+      "label": "Husky fur",
+      "displayPage": 133,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 135,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-45f07d52",
+          "kind": "mcq",
+          "prompt": "How does the top part of a husky's fur work?",
+          "choices": [
+            "It works like a warm raincoat.",
+            "It makes the dog run faster.",
+            "It changes color in the snow.",
+            "It keeps the dog cool in summer."
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "The longer hair keeps water off the dog's body. It works like a warm raincoat.",
+          "evidenceHighlight": "works like a warm raincoat"
+        }
+      ]
+    },
+    {
+      "id": "stop-a087c0e9",
+      "label": "Fennec fox ears",
+      "displayPage": 134,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 136,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-453887f1",
+          "kind": "true_false",
+          "prompt": "Do the fennec fox's big ears help extra heat leave its body?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "The fox has big ears. They help extra heat leave the fox's body.",
+          "evidenceHighlight": "help extra heat leave the fox's body"
+        }
+      ]
+    },
+    {
+      "id": "stop-218cbd0a",
+      "label": "Fox feet",
+      "displayPage": 135,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 137,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-840a2f37",
+          "kind": "mcq",
+          "prompt": "What does the fennec fox use its feet to do during the day?",
+          "choices": [
+            "Hunt for small insects",
+            "Dig holes in the ground to stay in",
+            "Brush sand away from its eyes",
+            "Climb tall palm trees"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "The fox also uses its feet as a tool. It digs holes in the ground and stays in the hole during the day.",
+          "evidenceHighlight": "digs holes in the ground and stays in the hole"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-12T12:25:50.683Z",
+  "approvedAt": "2026-12-12T12:25:50.683Z",
+  "autoApprovedAt": "2026-12-12T12:25:50.683Z"
+}

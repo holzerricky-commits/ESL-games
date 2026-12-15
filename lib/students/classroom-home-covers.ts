@@ -53,7 +53,7 @@ export function classroomHomeLessonLabel(input: {
 }
 
 /**
- * Today’s book (or the only book) is featured; others sit beside it on the shelf.
+ * Today’s book (or the only book) is featured; other books share the same row.
  * Equal row when several books and none is marked as today’s plan.
  */
 export function splitClassroomHomeCovers<T extends ClassroomHomeCoverLike>(

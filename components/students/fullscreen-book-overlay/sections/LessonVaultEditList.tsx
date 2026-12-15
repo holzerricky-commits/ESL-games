@@ -207,6 +207,9 @@ export function LessonVaultEditList({
                   onPasteTarget={setPasteTarget}
                   pictureBusy={busyIds.has(card.id)}
                   finding={findingIds.has(card.id)}
+                  onDelete={() => {
+                    if (onDeleteCard(card.id)) setOpenCardId(null)
+                  }}
                 />
               )}
             </li>

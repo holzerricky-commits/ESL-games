@@ -35,6 +35,8 @@ export interface FullscreenBookOverlayProps {
   numberingMode?: PageNumberingMode
   open: boolean
   onClose: () => void
+  /** Live class: hide the book and return to the opening sequence. */
+  onOpenOpening?: () => void
   /**
    * When `false` while `open`, the book shell stays invisible and does not capture pointers until
    * `onBookReadyToPresent` runs (first spread painted). Use with map-side loading. Defaults to `true`.
@@ -62,6 +64,8 @@ export interface FullscreenBookOverlayProps {
   preferOpenPdfPage?: number | null
   /** When true, open the Exercises rail once the book is open (workshop mark → Exercise). */
   preferOpenExercises?: boolean
+  /** When true, open Extra practice once the book is presented (WELCOME line). */
+  preferExtraPractice?: boolean
   /** Switch the teaching book without closing the overlay (class source strip). */
   onSwitchTeachingBook?: (bookId: string, unitId: string) => void
   /** Docked top chrome (place bar). Reserves space so it does not cover the book. */
@@ -78,11 +82,20 @@ export interface FullscreenBookOverlayProps {
   prepReadingCheckPins?: PrepReadingCheckPins | null
   /** Fired when the visible spread changes (PDF pages; right is null on a single page). */
   onSpreadChange?: (spread: BookReaderSpread) => void
+  /** Fired when the open book/unit/page changes; `null` when the reader has no resolved place. */
+  onReadingPlaceChange?: (place: BookReaderPlace | null) => void
 }
 
 export interface BookReaderSpread {
   leftPdfPage: number
   rightPdfPage: number | null
+}
+
+/** Current open place in the teaching reader (left / primary PDF page). */
+export interface BookReaderPlace {
+  bookId: string
+  unitId: string
+  pdfPage: number
 }
 
 export interface PrepReadingCheckPins {

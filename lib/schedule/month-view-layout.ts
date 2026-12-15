@@ -63,13 +63,16 @@ export function groupSessionsByDay(sessions: TodaysClassSessionRow[]): Map<strin
   return map
 }
 
+/** Safety cap when materializing weekly slots for far calendar dates (~2 years). */
+export const CLASS_GENERATION_MAX_DAYS = 730
+
 export function daysAheadToCover(end: Date): number {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
   const diffMs = endDay.getTime() - today.getTime()
   const diffDays = Math.ceil(diffMs / 86_400_000)
-  return Math.max(30, Math.min(90, diffDays + 1))
+  return Math.max(30, Math.min(CLASS_GENERATION_MAX_DAYS, diffDays + 1))
 }
 
 export function isToday(date: Date): boolean {

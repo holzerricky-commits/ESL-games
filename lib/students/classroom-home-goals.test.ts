@@ -34,13 +34,14 @@ describe('classroomHomeContextLine', () => {
 })
 
 describe('buildClassroomHomeLessonLines', () => {
-  it('lists lesson parts and puts words under vocabulary', () => {
+  it('shows words and grammar without dumping the lesson outline', () => {
     expect(
       buildClassroomHomeLessonLines({
         parts: [
           { id: 'v', title: 'Words to Know', kindLabel: 'Vocabulary', tag: 'vocabulary_in_context' },
           { id: 's', title: 'The River', kindLabel: 'Story', tag: 'main_story' },
           { id: 'g', title: 'I like', kindLabel: 'Grammar', tag: 'grammar' },
+          { id: 'y', kindLabel: 'Your Turn', tag: 'your_turn' },
         ],
         words: ['apple', 'bread', 'soup'],
         grammarTarget: 'I like / I don’t like',
@@ -52,7 +53,6 @@ describe('buildClassroomHomeLessonLines', () => {
         text: 'apple, bread, soup',
         detail: 'apple, bread, soup',
       },
-      { label: 'Story', text: 'Story' },
       {
         kind: 'grammar',
         label: 'Grammar',
@@ -62,19 +62,18 @@ describe('buildClassroomHomeLessonLines', () => {
     ])
   })
 
-  it('skips skipped parts and does not invent empty skill rows', () => {
+  it('returns nothing when only an outline exists', () => {
     expect(
       buildClassroomHomeLessonLines({
         parts: [
-          { id: 'v', kindLabel: 'Vocabulary', tag: 'vocabulary_in_context', skipped: true },
+          { id: 'v', kindLabel: 'Vocabulary', tag: 'vocabulary_in_context' },
           { id: 's', kindLabel: 'Story', tag: 'main_story' },
         ],
-        words: ['river'],
       }),
-    ).toEqual([{ label: 'Story', text: 'Story' }])
+    ).toEqual([])
   })
 
-  it('falls back to outline time blocks when there are no lesson parts', () => {
+  it('keeps prep blocks that have a real objective', () => {
     expect(
       buildClassroomHomeLessonLines({
         prepTimeBlocks: [
@@ -85,7 +84,6 @@ describe('buildClassroomHomeLessonLines', () => {
         words: ['apple', 'bread'],
       }),
     ).toEqual([
-      { label: 'Warm-up', text: 'Warm-up' },
       {
         kind: 'vocabulary',
         label: 'Vocabulary',
@@ -113,8 +111,8 @@ describe('buildClassroomHomeLessonLines', () => {
 })
 
 describe('classroomHomeLessonHasContent', () => {
-  it('is true when context or lines exist', () => {
-    expect(classroomHomeLessonHasContent({ contextLine: 'Unit 3', lines: [] })).toBe(true)
+  it('is true only when there are real plan lines', () => {
+    expect(classroomHomeLessonHasContent({ contextLine: 'Unit 3', lines: [] })).toBe(false)
     expect(classroomHomeLessonHasContent({ contextLine: null, lines: [{ text: 'Warm up' }] })).toBe(true)
     expect(classroomHomeLessonHasContent({ contextLine: null, lines: [] })).toBe(false)
   })

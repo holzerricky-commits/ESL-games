@@ -6,7 +6,7 @@ export default function SettingsPage() {
     <section>
       <PageHeader
         title="Settings"
-        description="Classroom preferences and app configuration scaffolding."
+        description="Classroom preferences and the payment details printed on invoices."
       />
       <SettingsOverview />
     </section>

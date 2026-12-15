@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ListChecks, Loader2, MoreHorizontal, X } from 'lucide-react'
+import { Bookmark, Check, ListChecks, Loader2, MoreHorizontal, X } from 'lucide-react'
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import {
   BOOK_OVERLAY_GLASS_CHROME,
@@ -28,6 +28,10 @@ interface PrepSessionCapsulePrepProps {
   onSaveAndExit?: () => void
   onExitWithoutSave?: () => void
   onClose?: () => void
+  /** Pin the open page as where next class / Prepare starts (class prep only). */
+  onSetStartHere?: () => void
+  setStartHereBusy?: boolean
+  setStartHereDisabled?: boolean
   className?: string
 }
 
@@ -232,7 +236,7 @@ function prepChromeClass(bookOpen: boolean, region: 'session' | 'checks') {
 
 /**
  * Session chrome — floating pills.
- * Prep: Save Annotations · Exit Prep (session) + Checks (panel). Live: timer / End / … (Move & Cancel).
+ * Prep: Start here · Save Annotations · Exit Prep (session) + Checks (panel). Live: timer / End / … (Move & Cancel).
  */
 export function PrepSessionCapsule(props: PrepSessionCapsuleProps) {
   if (props.mode === 'live') {
@@ -248,6 +252,9 @@ export function PrepSessionCapsule(props: PrepSessionCapsuleProps) {
     onSaveAndExit,
     onExitWithoutSave,
     onClose,
+    onSetStartHere,
+    setStartHereBusy = false,
+    setStartHereDisabled = false,
     className,
   } = props
 
@@ -268,6 +275,26 @@ export function PrepSessionCapsule(props: PrepSessionCapsuleProps) {
           </PrepChip>
         ) : (
           <>
+            {bookOpen && onSetStartHere ? (
+              <PrepChip
+                bookOpen={bookOpen}
+                title="Set where next class opens"
+                disabled={exitBusy != null || setStartHereBusy || setStartHereDisabled}
+                onClick={() => onSetStartHere()}
+                className={
+                  bookOpen
+                    ? 'bg-white/18 font-semibold text-white hover:bg-white/25'
+                    : undefined
+                }
+              >
+                {setStartHereBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Bookmark className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                )}
+                Start here
+              </PrepChip>
+            ) : null}
             <PrepChip
               bookOpen={bookOpen}
               title="Save Annotations"

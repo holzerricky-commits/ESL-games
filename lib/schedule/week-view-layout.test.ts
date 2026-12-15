@@ -125,17 +125,20 @@ describe('isScheduleGridSlotOccupied', () => {
     expect(isScheduleGridSlotOccupied(0, 8 * 60 + 30, [block])).toBe(false)
   })
 
-  it('ignores cancelled classes', () => {
-    const row = fakeRow('a', 's1', '2026-07-22T10:00:00', 30)
-    row.session.status = 'cancelled'
-    const block: ScheduleEventBlockLayout = {
-      row,
-      topPx: 0,
-      heightPx: 36,
-      dayIndex: 0,
-      laneIndex: 0,
-      laneCount: 1,
-    }
-    expect(isScheduleGridSlotOccupied(0, 10 * 60, [block])).toBe(false)
+  it('treats cancelled and missed classes as occupied', () => {
+    const cancelled = fakeRow('a', 's1', '2026-07-22T10:00:00', 30)
+    cancelled.session.status = 'cancelled'
+    const missed = fakeRow('b', 's1', '2026-07-22T11:00:00', 30)
+    missed.session.status = 'missed'
+    expect(
+      isScheduleGridSlotOccupied(0, 10 * 60, [
+        { row: cancelled, topPx: 0, heightPx: 36, dayIndex: 0, laneIndex: 0, laneCount: 1 },
+      ]),
+    ).toBe(true)
+    expect(
+      isScheduleGridSlotOccupied(0, 11 * 60, [
+        { row: missed, topPx: 0, heightPx: 36, dayIndex: 0, laneIndex: 0, laneCount: 1 },
+      ]),
+    ).toBe(true)
   })
 })

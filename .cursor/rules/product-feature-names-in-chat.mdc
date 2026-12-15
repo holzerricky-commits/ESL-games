@@ -1,0 +1,33 @@
+---
+description: Mark product feature names clearly in chat so the teacher can follow
+alwaysApply: true
+---
+
+# Product feature names in chat
+
+When talking with the user about this app’s product surfaces, name them the way they appear in the UI (or the locked product name), and mark every such name so it is easy to scan.
+
+## How to mark names
+
+- Prefer **BOLD CAPS** for product feature / surface names in chat, e.g. **LESSON VAULT**, **LEARNING**, **WELCOME**, **NEEDS PRACTICE**.
+- If a sentence already uses bold for emphasis, still keep the feature name in bold caps.
+- Do this in plans, pushback, and answers — not only in long docs.
+- Code identifiers (`lesson-vault`, `wordReviewEntries`) stay in backticks; the product name the user knows stays in **BOLD CAPS**.
+
+## Common names in this project (use these spellings)
+
+| Product name (chat) | What it is |
+|---------------------|------------|
+| **LEARNING** | Student-home tab for words (old “Word review” list) |
+| **LESSON VAULT** | Per-student, per-lesson word cards saved while reading |
+| **WELCOME** | Yellow classroom-home start screen |
+| **REVIEW** | Yellow classroom-home end / wrap screen (also vault Review mode when clear from context) |
+| **VAULT REVIEW** | End-of-lesson card / games stage on the open book |
+| **NOTEBOOK** | Student lasting working paper (ink) |
+| **PREPARE** | Open book with clock off (not live class) |
+| **START CLASS** / **END CLASS** | Live session ritual |
+| **USE FOR NEXT CLASS** | Action that copies target words onto the next session |
+| Vault card statuses | **NOT CHECKED**, **PRACTISING**, **LEARNED**, **MASTERED** |
+| Old Learning labels | **NEEDS PRACTICE**, **GOING WELL** — only when discussing the legacy list; prefer vault statuses when connecting systems |
+
+When introducing a less-common surface, use **BOLD CAPS** once and a short plain gloss, e.g. **CLASS SOURCE STRIP** (book chips while teaching).

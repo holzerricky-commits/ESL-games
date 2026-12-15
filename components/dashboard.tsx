@@ -32,7 +32,7 @@ export function QuizCard({ quiz, onPlay, onEdit, onAddPart, onDelete }: QuizCard
   })
 
   return (
-    <div className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:border-[var(--brand-blue)] hover:shadow-[0_0_24px_rgba(59,130,246,0.15)]">
+    <div className="group relative flex h-full flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] transition-colors duration-200 hover:border-[var(--brand-blue)]">
       <div className="relative aspect-[16/9] overflow-hidden border-b border-[var(--border)] bg-[var(--surface-3)]">
         <img
           src={coverUrl}
@@ -41,10 +41,7 @@ export function QuizCard({ quiz, onPlay, onEdit, onAddPart, onDelete }: QuizCard
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--surface-1)]/70 via-transparent to-transparent" />
-        <Badge
-          className="absolute right-3 top-3 shrink-0 bg-[var(--surface-4)]/90 text-[var(--brand-blue-bright)] border-[var(--brand-blue)] text-xs font-mono"
-          variant="outline"
-        >
+        <Badge className="absolute right-3 top-3 shrink-0 font-mono" variant="default">
           {getTotalQuestionCountAcrossTiers(quiz)} Q
         </Badge>
       </div>
@@ -161,7 +158,7 @@ export function Dashboard({ onCreateQuiz, onEditQuiz, onAddPartFromQuiz, onPlayQ
               </Link>
             </Button>
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-blue)] shadow-[0_0_16px_rgba(59,130,246,0.4)]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--brand-blue)]">
                 <Zap size={18} className="text-white" fill="currentColor" />
               </div>
               <div className="min-w-0">
@@ -175,7 +172,7 @@ export function Dashboard({ onCreateQuiz, onEditQuiz, onAddPartFromQuiz, onPlayQ
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="flex items-center justify-center w-10 h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-foreground hover:border-[var(--brand-blue)] transition-all"
+              className="flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground transition-colors hover:border-[var(--brand-blue)] hover:bg-[var(--surface-3)] hover:text-foreground"
               title="Settings"
             >
               <Settings size={18} />
@@ -190,7 +187,7 @@ export function Dashboard({ onCreateQuiz, onEditQuiz, onAddPartFromQuiz, onPlayQ
             </Button>
             <Button
               onClick={onCreateQuiz}
-              className="bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-bright)] text-white font-bold gap-2 shadow-[0_0_16px_rgba(59,130,246,0.3)] hover:shadow-[0_0_24px_rgba(59,130,246,0.5)] transition-all duration-200"
+              className="gap-2 bg-[var(--brand-blue)] font-bold text-white transition-colors hover:bg-[var(--brand-blue-bright)]"
             >
               <Plus size={16} />
               Create New Quiz
@@ -212,7 +209,7 @@ export function Dashboard({ onCreateQuiz, onEditQuiz, onAddPartFromQuiz, onPlayQ
             </div>
             <Button
               onClick={onCreateQuiz}
-              className="bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-bright)] text-white font-bold gap-2 px-8 py-6 text-base shadow-[0_0_24px_rgba(59,130,246,0.3)]"
+              className="gap-2 bg-[var(--brand-blue)] px-8 py-6 text-base font-bold text-white transition-colors hover:bg-[var(--brand-blue-bright)]"
             >
               <Plus size={18} />
               Create New Quiz

@@ -11,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { OutsideTeachingAvailabilityDialog } from '@/components/schedule/outside-teaching-availability-dialog'
 import { formatSessionDateTime } from '@/components/schedule/slot-form-fields'
+import {
+  isTeachingAvailabilityOverrideError,
+  type TeachingAvailabilityBlockReason,
+} from '@/lib/schedule/teaching-availability'
 import {
   CLASS_DURATION_MAX,
   CLASS_DURATION_MIN,
@@ -75,12 +80,24 @@ export function MoveClassDialog({
   const [pickDuration, setPickDuration] = useState(30)
   const [otherMode, setOtherMode] = useState(false)
   const [otherDraft, setOtherDraft] = useState('30')
+  const [overridePrompt, setOverridePrompt] = useState<{
+    message: string
+    blockReason?: TeachingAvailabilityBlockReason
+    target: MoveClassTarget
+  } | null>(null)
 
   const config = useMemo(() => getTeacherWeeklyScheduleConfig(), [open])
-  const minuteOptions = useMemo(
+  const minuteOptionsBase = useMemo(
     () => scheduleMinuteOptions(config.startMinute, config.endMinute),
     [config.endMinute, config.startMinute],
   )
+  const minuteOptions = useMemo(() => {
+    if (minuteOptionsBase.some((item) => item.value === pickStartMinute)) return minuteOptionsBase
+    return [
+      ...minuteOptionsBase,
+      { value: pickStartMinute, label: fmtScheduleMinute(pickStartMinute) },
+    ].sort((a, b) => a.value - b.value)
+  }, [minuteOptionsBase, pickStartMinute])
 
   const urgent = session
     ? isMoveClassUrgent(session.scheduledFor, Date.now(), undefined, session.status)
@@ -105,13 +122,14 @@ export function MoveClassDialog({
     setPickDuration(duration)
     setOtherMode(!isClassDurationPreset(duration))
     setOtherDraft(String(duration))
+    setOverridePrompt(null)
   }, [open, session, config.startMinute])
 
   if (!session) return null
 
   const canMove = canMoveClassSessionStatus(session.status)
 
-  async function applyTarget(target: MoveClassTarget) {
+  async function applyTarget(target: MoveClassTarget, allowOutsideTeachingAvailability = false) {
     if (!session || !canMove) return
     setBusy(true)
     setError(null)
@@ -124,12 +142,22 @@ export function MoveClassDialog({
         target.targetDay,
         target.startMinute,
         target.durationMinutes,
+        { allowOutsideTeachingAvailability },
       )
       if (!result.ok) {
+        if (!allowOutsideTeachingAvailability && isTeachingAvailabilityOverrideError(result)) {
+          setOverridePrompt({
+            message: result.error,
+            blockReason: result.blockReason,
+            target,
+          })
+          return
+        }
         setError(result.error)
         toast.error(result.error)
         return
       }
+      setOverridePrompt(null)
       toast.success(
         isLive
           ? `Live ended · moved to ${formatSessionDateTime(result.scheduledFor)}`
@@ -220,6 +248,7 @@ export function MoveClassDialog({
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName={scheduleDialogOverlayClass}
@@ -248,7 +277,7 @@ export function MoveClassDialog({
           {isMissed ? (
             <>
               {' '}
-              The class returns to planned at the new time (not left as missed).
+              The class returns to planned at the new time (not left as a no show).
             </>
           ) : null}
         </p>
@@ -424,5 +453,20 @@ export function MoveClassDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <OutsideTeachingAvailabilityDialog
+      open={Boolean(overridePrompt)}
+      onOpenChange={(next) => {
+        if (!next) setOverridePrompt(null)
+      }}
+      message={overridePrompt?.message ?? ''}
+      blockReason={overridePrompt?.blockReason}
+      confirmLabel="Move anyway"
+      onConfirm={() => {
+        if (!overridePrompt) return
+        void applyTarget(overridePrompt.target, true)
+      }}
+    />
+    </>
   )
 }

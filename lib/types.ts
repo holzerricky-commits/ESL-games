@@ -97,11 +97,21 @@ export interface TeacherWeeklyScheduleConfig {
   startMinute: number
   endMinute: number
   slotMinutes: 30
+  /**
+   * Set after one-time migration: weekly slot dayOfWeek/startMinute are stored in the
+   * assigned student’s IANA timezone (not the teacher’s device zone).
+   */
+  slotTimesAnchoredToStudentTz?: boolean
 }
 
 export interface WeeklySlotAssignment {
   id: string
+  /**
+   * Weekday in the assigned student’s timezone (0=Sun … 6=Sat).
+   * UI still edits in the teacher’s device zone; persistence converts at save time.
+   */
   dayOfWeek: number
+  /** Minutes from midnight in the assigned student’s timezone. */
   startMinute: number
   /** Class length in minutes (presets 25/30/45/50/60 or custom). */
   durationMinutes: number
@@ -114,7 +124,10 @@ export interface WeeklySlotAssignment {
 export interface WeeklySlotException {
   id: string
   slotId: string
-  /** Local calendar date YYYY-MM-DD for the original generated occurrence. */
+  /**
+   * Calendar date YYYY-MM-DD of the original generated occurrence in the
+   * assigned student’s (anchor) timezone.
+   */
   localDate: string
   type: 'cancelled' | 'rescheduled'
   createdAt: string
@@ -138,6 +151,13 @@ export interface StudentClassSession {
   selectedSection?: StudentBookSectionRef
   /** Source weekly schedule slot id when session is generated automatically. */
   sourceSlotId?: string
+  /**
+   * Per-class USD price in whole cents. Omitted = student’s normal rate.
+   * `0` = gift (free). A positive value is this class’s price (discount or paid demo).
+   */
+  chargeUsdCents?: number
+  /** Trial / demo class (new student or one-off trial). Independent of price. */
+  demo?: boolean
   introducedWords: string[]
   practicedWords: string[]
   reviewedWords: string[]
@@ -182,6 +202,12 @@ export interface StudentClassSession {
   prepNotes?: string
   /** Lesson-part ids to skip this class only (not a book change). */
   prepSkippedPartIds?: string[]
+  /** Prepared WELCOME opening cards for this class. */
+  welcomePrep?: {
+    wordKeys: string[]
+    letterMode: 'none' | 'some'
+    showChinese: boolean
+  }
   /** AI / saved prep: what to focus on this class. */
   prepPriorities?: string[]
   /** AI / saved prep: concrete in-class activity ideas. */
@@ -229,8 +255,12 @@ export interface StudentClassSession {
   updatedAt: string
 }
 
-/** Active = on the main roster; on_break = hidden but kept (history preserved, schedule freed). */
-export type StudentRosterStatus = 'active' | 'on_break'
+/**
+ * Active = on the main roster.
+ * On break = pause still visible on Students + schedule rail.
+ * Former = stopped; kept only on the Former shelf (history preserved).
+ */
+export type StudentRosterStatus = 'active' | 'on_break' | 'former'
 
 /** In class shows as a class tab. Paused and finished stay on the student shelf. */
 export type StudentBookAssignmentStatus = 'in_class' | 'paused' | 'finished'
@@ -242,15 +272,25 @@ export interface StudentRecord {
   updatedAt: string
   /**
    * Roster visibility. Missing / unknown values are treated as active.
-   * On break: hidden from the main list and schedule; profile data kept.
+   * On break: off the main list, still on the schedule rail; profile data kept.
+   * Former: off the schedule and everyday lists; kept under Former on Students.
    */
   rosterStatus?: StudentRosterStatus
-  /** When the student was put on break (ISO). Cleared when restored. */
+  /** When the student was put on break (ISO). Cleared when restored or moved to former. */
   onBreakAt?: string
+  /** When the student was marked former (ISO). Cleared when restored. */
+  formerAt?: string
   /** Optional profile image URL (local `/student-avatars/...` or remote). */
   avatarUrl?: string
+  /** Optional cover/banner image URL (local `/student-covers/...`). */
+  coverPhotoUrl?: string
   note?: string
   className?: string
+  /**
+   * IANA timezone for class times (secondary clock + weekly slot anchor).
+   * Missing → treated as Asia/Shanghai.
+   */
+  timeZone?: string
   /** Default Timed Challenge difficulty; used when launching play from profile / plan. */
   defaultDifficultyTier?: DifficultyTier
   /** Ordered quiz IDs the teacher assigned; empty = no path yet (new students). */
@@ -333,6 +373,122 @@ export interface StudentRecord {
    * Set when adding a brand-new student who has never had a class with you.
    */
   firstClassWelcome?: boolean
+  /**
+   * How this student pays. Missing means private, RMB, a 24-hour notice, and no rate yet.
+   * A school name in `billingGroup` means parent invoices do not include them.
+   */
+  paymentAgreement?: StudentPaymentAgreement
+  /**
+   * One open parent-invoice draft. No rate, number, or covered classes are frozen here.
+   * Amounts are computed live from the current agreement rate.
+   */
+  paymentDraft?: StudentPaymentDraft
+  /**
+   * Frozen parent invoices for this student (sent, paid, or void).
+   * Newest last. Numbers are global across students and never reused.
+   */
+  paymentInvoices?: StudentPaymentInvoice[]
+}
+
+/**
+ * Billing agreement stored on the student. No invoice is created from this.
+ * `billingGroup` is `private` or a school name.
+ * `rateUsdCents` is the USD price per class, in whole cents.
+ * `payCurrency` is what they pay in (default RMB) and does not change the USD price.
+ * `noticeHours` is the free-cancel window (default 24). 0 = anytime before class starts.
+ * `paidThroughMonth` is YYYY-MM: completed classes in that month and earlier are settled.
+ * `settledMonths` are extra YYYY-MM values marked settled without moving paid through.
+ */
+export interface StudentPaymentAgreement {
+  billingGroup: string
+  rateUsdCents?: number
+  payCurrency: string
+  noticeHours: number
+  /** YYYY-MM in the student’s timezone. */
+  paidThroughMonth?: string
+  /** Extra YYYY-MM values strictly after paid through. */
+  settledMonths?: string[]
+}
+
+/** Catch-up = completed unbilled only. Month = one calendar month still on the schedule. */
+export type StudentPaymentDraftKind = 'catch_up' | 'month'
+
+/**
+ * Editable invoice draft. Presence means draft. No USD snapshot — rate is read live.
+ * Waiving a class does not settle it; send (Phase 4) freezes coverage.
+ */
+export interface StudentPaymentDraft {
+  kind: StudentPaymentDraftKind
+  /** YYYY-MM when kind is month. Omitted for catch-up. */
+  monthKey?: string
+  /** Class ids taken off before send. Sticky even if the class leaves and returns. */
+  waivedClassIds: string[]
+  updatedAt: string
+}
+
+export type StudentPaymentInvoiceStatus = 'sent' | 'paid' | 'void'
+
+/** One amount line frozen at send. Full-price classes group; gifts and custom prices are their own lines. */
+export interface StudentPaymentInvoiceLine {
+  monthKey: string
+  durationMinutes: number
+  classCount: number
+  /** Whole USD cents for this line. */
+  amountUsdCents: number
+  /** USD cents charged per class on this line (0 for a gift). */
+  rateUsdCents: number
+  /** Class dates for this line, e.g. "Dec 2 · 6:00 PM". */
+  dateLabels: string[]
+  /** Optional line title, e.g. "Gift". When omitted, the month label is used. */
+  title?: string
+}
+
+/**
+ * Frozen parent invoice. Never edits in place for money fields.
+ * Void keeps the number and may release covered class ids.
+ */
+export interface StudentPaymentInvoice {
+  /** Global sequence number without the #, e.g. "001". */
+  number: string
+  status: StudentPaymentInvoiceStatus
+  kind: StudentPaymentDraftKind
+  /** YYYY-MM when kind is month. Null / omitted for catch-up. */
+  monthKey?: string | null
+  /** Snapshot of the student name at send. */
+  studentName: string
+  /** Teacher name frozen at send. */
+  teacherName: string
+  /** Teacher email frozen at send. */
+  teacherEmail: string
+  /** Pay currency at send (usually RMB). */
+  payCurrency: string
+  /** USD cents per class frozen at send. */
+  rateUsdCents: number
+  /** Whole USD cents total. */
+  totalUsdCents: number
+  /** Whole RMB fen (or minor units of payCurrency). */
+  totalPayMinor: number
+  /**
+   * USD → pay currency rate used at send (6 decimal places).
+   * For RMB this is USD→CNY. Printed: rate × USD total = pay total.
+   */
+  fxRate: number
+  /** Calendar date of the rate, YYYY-MM-DD (UTC from the FX source). */
+  fxRateDate: string
+  /** ISO time when marked sent. */
+  sentAt: string
+  /** Class ids this invoice covers (charged at send, not waived). */
+  coveredClassIds: string[]
+  lines: StudentPaymentInvoiceLine[]
+  /** Relative paths under /api/local-data/payment-assets for frozen copies. */
+  signatureAssetPath?: string
+  alipayQrAssetPath?: string
+  /** ISO date when marked paid. */
+  paidAt?: string
+  /** Amount received in pay-currency minor units (fen for RMB). */
+  amountReceivedMinor?: number
+  /** ISO time when voided. */
+  voidedAt?: string
 }
 
 export type StudentWordReviewStrength = 'needs_practice' | 'strong'

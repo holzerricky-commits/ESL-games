@@ -23,13 +23,6 @@ import {
   type VaultPicturePlanItem,
 } from '@/lib/lesson-vault/picture-plan'
 import {
-  buildGrammarGeneratePrompt,
-  GRAMMAR_GENERATE_SYSTEM,
-  parseGeneratedGrammar,
-  type GeneratedGrammar,
-  type GrammarGenerateInput,
-} from '@/lib/lesson-grammar/generate'
-import {
   buildVaultCardTextPrompt,
   parseVaultCardTextGenerate,
   vaultCardTextGenerateIsEmpty,
@@ -152,17 +145,37 @@ function persistSuggestionsToDisk(ck: string, data: VocabularySuggestions): void
     })
 }
 
-/** Prefer newest Flash ids; unversioned `gemini-1.5-flash` often 404s on v1beta. */
+/** Prefer lite/current Flash ids — older 1.5/2.0 ids 404; free-tier 2.5 quotas burn fast. */
 const GEMINI_MODEL_CANDIDATES = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
   'gemini-flash-latest',
-  'gemini-1.5-flash-8b',
-  'gemini-1.5-flash-002',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+] as const
+
+/** Translate dock: prefer lite models (separate quota, faster). */
+const TRANSLATE_MODEL_CANDIDATES = [
+  'gemini-2.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
 ] as const
 
 function isTransientGeminiStatus(status: number): boolean {
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+  return (
+    status === 408 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  )
 }
 
 type GeminiResult =
@@ -277,7 +290,12 @@ Difficulty levels (for category-style quizzes, interpret as familiarity/rarity o
 - Generate exactly the requested number of words per level.
 - If quizName is empty or very short (< 4 characters), return empty arrays for all levels.`
 
-type GeminiGenerationOptions = { temperature?: number; maxOutputTokens?: number }
+type GeminiGenerationOptions = {
+  temperature?: number
+  maxOutputTokens?: number
+  /** Abort the model HTTP call after this many ms (translate dock uses this). */
+  timeoutMs?: number
+}
 
 async function callGeminiJson(
   key: string,
@@ -286,27 +304,43 @@ async function callGeminiJson(
   systemPrompt: string = SYSTEM_PROMPT,
   options: GeminiGenerationOptions = {}
 ): Promise<{ ok: true; text: string } | { ok: false; status: number }> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userText }] }],
-        generationConfig: {
-          temperature: options.temperature ?? 0.2,
-          responseMimeType: 'application/json',
-          maxOutputTokens: options.maxOutputTokens ?? 1536,
-        },
-      }),
+  const timeoutMs = options.timeoutMs
+  const controller = timeoutMs != null && timeoutMs > 0 ? new AbortController() : null
+  const timer =
+    controller && timeoutMs != null
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller?.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userText }] }],
+          generationConfig: {
+            temperature: options.temperature ?? 0.2,
+            responseMimeType: 'application/json',
+            maxOutputTokens: options.maxOutputTokens ?? 1536,
+          },
+        }),
+      },
+    )
+    if (!res.ok) return { ok: false, status: res.status }
+    const data = await res.json()
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, status: 204 }
+    return { ok: true, text: text.trim() }
+  } catch (e) {
+    if (controller && e instanceof Error && e.name === 'AbortError') {
+      return { ok: false, status: 408 }
     }
-  )
-  if (!res.ok) return { ok: false, status: res.status }
-  const data = await res.json()
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
-  if (typeof text !== 'string' || !text.trim()) return { ok: false, status: 204 }
-  return { ok: true, text: text.trim() }
+    return { ok: false, status: 500 }
+  } finally {
+    if (timer != null) clearTimeout(timer)
+  }
 }
 
 function normalizeModelName(name: string): string {
@@ -336,12 +370,14 @@ async function resolveModelCandidates(key: string): Promise<string[]> {
       .filter((m) => m.includes('flash'))
 
     const priority = [
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash',
       'gemini-flash-latest',
-      'gemini-1.5-flash',
-      'gemini-1.5-flash-8b',
-      'gemini-1.5-flash-002',
+      'gemini-3.8-flash',
+      'gemini-2.5-flash',
     ]
     const ordered = [
       ...priority.filter((p) => available.includes(p)),
@@ -1270,10 +1306,6 @@ export async function planVaultPictures(items: VaultPicturePlanItem[]): Promise<
   )
 }
 
-export type LessonGrammarDraftResult =
-  | { ok: true; draft: GeneratedGrammar }
-  | { ok: false; reason: 'no-key' | 'model-failed' | 'empty' }
-
 export type VaultCardTextDraftResult =
   | { ok: true; draft: VaultCardTextGenerateResult }
   | { ok: false; reason: 'no-key' | 'model-failed' | 'empty' }
@@ -1301,30 +1333,6 @@ export async function generateVaultCardTextDraft(
   const draft = parseVaultCardTextGenerate(result.text, { ...input, word })
   if (vaultCardTextGenerateIsEmpty(draft, input.fields)) {
     console.warn(`[Gemini] Vault card text generation returned nothing usable (${result.model}).`)
-    return { ok: false, reason: 'empty' }
-  }
-  return { ok: true, draft }
-}
-
-/** One Gemini call: the page's grammar point plus checked practice sentences. */
-export async function generateLessonGrammarDraft(input: GrammarGenerateInput): Promise<LessonGrammarDraftResult> {
-  const key = await resolveGeminiApiKey()
-  if (!key) return { ok: false, reason: 'no-key' }
-  const modelCandidates = await resolveModelCandidates(key)
-  const result = await callGeminiWithFallback(
-    key,
-    buildGrammarGeneratePrompt(input),
-    modelCandidates,
-    GRAMMAR_GENERATE_SYSTEM,
-    { temperature: 0.4, maxOutputTokens: 8192 },
-  )
-  if (!result.ok) {
-    console.warn(`[Gemini] Grammar generation failed (${result.status}).`)
-    return { ok: false, reason: 'model-failed' }
-  }
-  const draft = parseGeneratedGrammar(result.text, input.existingSentences)
-  if (draft.items.length === 0) {
-    console.warn(`[Gemini] Grammar generation returned no usable items (${result.model}).`)
     return { ok: false, reason: 'empty' }
   }
   return { ok: true, draft }
@@ -1722,11 +1730,21 @@ function finalizeClassPrepSuggestion(
 
 const TRANSLATE_EN_ZH_SYSTEM = `You translate English into Simplified Chinese for Chinese children learning ESL (ages 8-14).
 
+Teachers often type fast with typos. Soft-correct first, then translate.
+
 Rules:
 - Use clear, classroom-friendly Simplified Chinese (简体中文), not Traditional.
 - Provide Hanyu Pinyin with tone marks for the Chinese text.
 - Prefer the most common classroom meaning of the English word or phrase.
-- If the input is empty, gibberish, or not translatable, return {"chinese":"","pinyin":"","exampleEn":"","exampleZh":"","alternatives":[]}.
+- Always set "normalizedEnglish" to the English word or phrase you are translating.
+- Spelling soft-correct (do this BEFORE deciding the input is gibberish):
+  - If the input is a likely misspelling or phonetic typo of a real English word/short phrase, set "normalizedEnglish" to the intended form and translate THAT.
+  - Prefer a close real word over returning empty. Examples: "thathre" → "theatre", "mamuth" → "mammoth", "elefant" → "elephant", "becouse" → "because", "freind" → "friend".
+  - Accept common ESL misspellings, missing/extra letters, letter swaps, and phonetic spellings when one clear intended word stands out.
+  - Do not invent unrelated words. If two corrections are equally likely, pick the most common classroom word.
+  - If the input is already correct English, set "normalizedEnglish" equal to the input.
+- Return empty JSON only when the input has no plausible English word or phrase (random junk / empty). Prefer correction + translation whenever a real word is a close match.
+- Empty response shape: {"normalizedEnglish":"","chinese":"","pinyin":"","exampleEn":"","exampleZh":"","alternatives":[]}.
 - For single words or short phrases that may have multiple common meanings, include 1-3 short alternatives in "alternatives".
 - Keep alternatives concise and classroom-safe. Do not include long explanations.
 - Provide one very short primary example pair as "exampleEn" and "exampleZh".
@@ -1736,9 +1754,10 @@ Rules:
 - If optional context is provided, use it to choose and rank meanings so the primary meaning best matches that context.
 
 Return ONLY valid JSON in this exact shape (no extra keys):
-{"chinese":"...","pinyin":"...","exampleEn":"...","exampleZh":"...","alternatives":[{"chinese":"...","pinyin":"...","partOfSpeech":"...","exampleEn":"...","exampleZh":"..."}]}`
+{"normalizedEnglish":"...","chinese":"...","pinyin":"...","exampleEn":"...","exampleZh":"...","alternatives":[{"chinese":"...","pinyin":"...","partOfSpeech":"...","exampleEn":"...","exampleZh":"..."}]}`
 
 export type EnglishToChineseTranslation = {
+  normalizedEnglish: string
   chinese: string
   pinyin: string
   exampleEn: string
@@ -1752,7 +1771,10 @@ export type EnglishToChineseTranslation = {
   }>
 }
 
-function parseEnZhTranslation(text: string): EnglishToChineseTranslation | null {
+function parseEnZhTranslation(
+  text: string,
+  fallbackEnglish: string,
+): EnglishToChineseTranslation | null {
   const clean = text.trim()
   let jsonText = clean
   if (clean.startsWith('```')) {
@@ -1760,6 +1782,7 @@ function parseEnZhTranslation(text: string): EnglishToChineseTranslation | null 
   }
   try {
     const parsed = JSON.parse(jsonText) as {
+      normalizedEnglish?: unknown
       chinese?: unknown
       pinyin?: unknown
       exampleEn?: unknown
@@ -1770,6 +1793,9 @@ function parseEnZhTranslation(text: string): EnglishToChineseTranslation | null 
     const pinyin = typeof parsed.pinyin === 'string' ? parsed.pinyin.trim() : ''
     const exampleEn = typeof parsed.exampleEn === 'string' ? parsed.exampleEn.trim() : ''
     const exampleZh = typeof parsed.exampleZh === 'string' ? parsed.exampleZh.trim() : ''
+    const normalizedFromModel =
+      typeof parsed.normalizedEnglish === 'string' ? parsed.normalizedEnglish.trim() : ''
+    const normalizedEnglish = (normalizedFromModel || fallbackEnglish).slice(0, 240)
     const rawAlternatives = Array.isArray(parsed.alternatives) ? parsed.alternatives : []
     const alternatives = rawAlternatives
       .map((item) => {
@@ -1820,35 +1846,103 @@ function parseEnZhTranslation(text: string): EnglishToChineseTranslation | null 
       uniqueAlternatives.push(alt)
       if (uniqueAlternatives.length >= 3) break
     }
-    return { chinese, pinyin, exampleEn, exampleZh, alternatives: uniqueAlternatives }
+    return {
+      normalizedEnglish,
+      chinese,
+      pinyin,
+      exampleEn,
+      exampleZh,
+      alternatives: uniqueAlternatives,
+    }
   } catch {
     return null
   }
+}
+
+/** Single-token letter input that may be a teacher typo rather than random junk. */
+function isLikelyMisspelledEnglishLookup(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 3 || t.length > 32) return false
+  if (/\s/.test(t)) return false
+  return /^[A-Za-z][A-Za-z'-]*$/.test(t)
+}
+
+const TRANSLATE_MODEL_LIMIT = 5
+const TRANSLATE_CALL_TIMEOUT_MS = 12_000
+
+export type TranslateEnglishToChineseResult =
+  | { ok: true; value: EnglishToChineseTranslation }
+  | { ok: false; reason: 'no_key' | 'quota' | 'unavailable' | 'empty' }
+
+function translateModelCandidates(available: string[]): string[] {
+  const preferred: string[] = [...TRANSLATE_MODEL_CANDIDATES]
+  const preferredSet = new Set(preferred)
+  const ordered = [
+    ...preferred.filter((p) => available.includes(p)),
+    ...preferred.filter((p) => !available.includes(p)),
+    ...available.filter((m) => !preferredSet.has(m)),
+  ]
+  return ordered.slice(0, TRANSLATE_MODEL_LIMIT)
 }
 
 /** English → Simplified Chinese + pinyin for the in-lesson translate dock. */
 export async function translateEnglishToChinese(
   english: string,
   context?: string | null,
-): Promise<EnglishToChineseTranslation | null> {
+): Promise<TranslateEnglishToChineseResult> {
   const trimmed = english.trim().slice(0, 240)
-  if (trimmed.length < 1) return null
+  if (trimmed.length < 1) return { ok: false, reason: 'empty' }
   const trimmedContext = typeof context === 'string' ? context.trim().slice(0, 360) : ''
 
   const key = await resolveGeminiApiKey()
-  if (!key) return null
+  if (!key) return { ok: false, reason: 'no_key' }
 
   const userText = trimmedContext
-    ? `Translate to Simplified Chinese with pinyin.
+    ? `Soft-correct clear misspellings/phonetic typos to the intended English word if one is obvious, then translate to Simplified Chinese with pinyin.
 
 Target text:
 ${trimmed}
 
 Context (use for sense disambiguation/ranking):
 ${trimmedContext}`
-    : `Translate to Simplified Chinese with pinyin:\n${trimmed}`
-  const modelCandidates = await resolveModelCandidates(key)
-  const result = await callGeminiWithFallback(key, userText, modelCandidates, TRANSLATE_EN_ZH_SYSTEM)
-  if (!result.ok) return null
-  return parseEnZhTranslation(result.text)
+    : `Soft-correct clear misspellings/phonetic typos to the intended English word if one is obvious, then translate to Simplified Chinese with pinyin:\n${trimmed}`
+  // Bust stale model order from before lite/3.x priority (in-process cache).
+  cachedModelCandidates = null
+  const modelCandidates = translateModelCandidates(await resolveModelCandidates(key))
+  const callOpts: GeminiGenerationOptions = {
+    timeoutMs: TRANSLATE_CALL_TIMEOUT_MS,
+    maxOutputTokens: 1024,
+  }
+  const result = await callGeminiWithFallback(
+    key,
+    userText,
+    modelCandidates,
+    TRANSLATE_EN_ZH_SYSTEM,
+    callOpts,
+  )
+  if (!result.ok) {
+    if (result.status === 429) return { ok: false, reason: 'quota' }
+    return { ok: false, reason: 'unavailable' }
+  }
+
+  const parsed = parseEnZhTranslation(result.text, trimmed)
+  if (parsed) return { ok: true, value: parsed }
+
+  // First pass returned empty/unparseable — one soft-correct retry for word-like typos only.
+  if (!isLikelyMisspelledEnglishLookup(trimmed)) return { ok: false, reason: 'empty' }
+  const retryText = `The teacher typed "${trimmed}", which is likely a misspelled English classroom word (phonetic typo or letter error). Guess the single most likely intended English word (e.g. mamuth→mammoth), set normalizedEnglish to that correction, and translate it to Simplified Chinese with pinyin. Do not return empty if a close real word exists.`
+  const retry = await callGeminiWithFallback(
+    key,
+    retryText,
+    modelCandidates,
+    TRANSLATE_EN_ZH_SYSTEM,
+    callOpts,
+  )
+  if (!retry.ok) {
+    if (retry.status === 429) return { ok: false, reason: 'quota' }
+    return { ok: false, reason: 'unavailable' }
+  }
+  const retryParsed = parseEnZhTranslation(retry.text, trimmed)
+  if (!retryParsed) return { ok: false, reason: 'empty' }
+  return { ok: true, value: retryParsed }
 }

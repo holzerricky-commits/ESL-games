@@ -550,5 +550,113 @@
     "unitId": "unit-2-b7f10b10",
     "lessonId": "lesson-089da8ef",
     "partId": "part-30df345e"
+  },
+  "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-fb038f1e": {
+    "storyId": "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-fb038f1e",
+    "startPage": 490,
+    "endPage": 508,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-12T12:58:10.491Z",
+    "title": "The Extra-good Sunday",
+    "bookId": "journeys-g3-book-1",
+    "unitId": "unit-3-3e7eaa87",
+    "lessonId": "lesson-a8d2adbd",
+    "partId": "part-fb038f1e"
+  },
+  "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-023bb16c": {
+    "storyId": "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-023bb16c",
+    "startPage": 510,
+    "endPage": 512,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-12T12:58:10.565Z",
+    "title": "Tia Luisa's Fruit Salad",
+    "bookId": "journeys-g3-book-1",
+    "unitId": "unit-3-3e7eaa87",
+    "lessonId": "lesson-a8d2adbd",
+    "partId": "part-023bb16c"
+  },
+  "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-fc8106e9": {
+    "storyId": "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-fc8106e9",
+    "startPage": 54,
+    "endPage": 63,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-12T13:03:48.113Z",
+    "title": "The Nice Mitten",
+    "bookId": "other-g1-workshop",
+    "unitId": "unit-1-4ed627cc",
+    "lessonId": "lesson-be9ade98",
+    "partId": "part-fc8106e9"
+  },
+  "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-e6931722": {
+    "storyId": "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-e6931722",
+    "startPage": 50,
+    "endPage": 63,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-12T13:03:48.170Z",
+    "title": "Folktale",
+    "bookId": "other-g1-workshop",
+    "unitId": "unit-1-4ed627cc",
+    "lessonId": "lesson-be9ade98",
+    "partId": "part-e6931722"
+  },
+  "other::unit-12-7fca859c::lesson-883411df::part-35768184": {
+    "storyId": "other::unit-12-7fca859c::lesson-883411df::part-35768184",
+    "startPage": 2,
+    "endPage": 131,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-21T11:16:30.542Z",
+    "title": "Vocabulary: Communication & technology, Describing objects",
+    "bookId": "other",
+    "unitId": "unit-12-7fca859c",
+    "lessonId": "lesson-883411df",
+    "partId": "part-35768184"
+  },
+  "other::unit-12-7fca859c::lesson-883411df::part-80cb2117": {
+    "storyId": "other::unit-12-7fca859c::lesson-883411df::part-80cb2117",
+    "startPage": 2,
+    "endPage": 131,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-21T11:16:30.567Z",
+    "title": "Reading: Part 3: Three texts about staying in hospital",
+    "bookId": "other",
+    "unitId": "unit-12-7fca859c",
+    "lessonId": "lesson-883411df",
+    "partId": "part-80cb2117"
+  },
+  "readingwriting-workshop-g2::unit-2-b7f10b10::lesson-9fbb2e14::part-f156c39e": {
+    "storyId": "readingwriting-workshop-g2::unit-2-b7f10b10::lesson-9fbb2e14::part-f156c39e",
+    "startPage": 102,
+    "endPage": 107,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-11-21T12:35:39.362Z",
+    "title": "Shared Read A Visit to the Desert.",
+    "bookId": "readingwriting-workshop-g2",
+    "unitId": "unit-2-b7f10b10",
+    "lessonId": "lesson-9fbb2e14",
+    "partId": "part-f156c39e"
+  },
+  "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-bb42c83c": {
+    "storyId": "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-bb42c83c",
+    "startPage": 110,
+    "endPage": 129,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-12-11T13:05:02.889Z",
+    "title": "Sled Dogs Run",
+    "bookId": "literature-anthology-g2",
+    "unitId": "unit-1-908992a7",
+    "lessonId": "lesson-0d5e0ac6",
+    "partId": "part-bb42c83c"
+  },
+  "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-ec21ea7a": {
+    "storyId": "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-ec21ea7a",
+    "startPage": 132,
+    "endPage": 135,
+    "rangeConfirmed": true,
+    "updatedAt": "2026-12-11T13:05:03.010Z",
+    "title": "Cold Dog, Hot Fox",
+    "bookId": "literature-anthology-g2",
+    "unitId": "unit-1-908992a7",
+    "lessonId": "lesson-0d5e0ac6",
+    "partId": "part-ec21ea7a"
   }
 }

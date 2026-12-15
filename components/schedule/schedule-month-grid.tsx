@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { Gift } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fmtScheduleMinute } from '@/lib/schedule/schedule-time-labels'
 import {
@@ -12,6 +13,7 @@ import {
   MONTH_WEEKDAY_LABELS,
 } from '@/lib/schedule/month-view-layout'
 import { getSessionStatusColors } from '@/lib/schedule/week-view-layout'
+import { sessionMatchesStatusFilter, type ScheduleStatusFilterKey } from '@/lib/schedule/schedule-status-filter'
 import { formatClassSessionAriaLabel } from '@/lib/schedule/schedule-a11y-labels'
 import type { TodaysClassSessionRow } from '@/lib/students/selectors'
 
@@ -23,6 +25,7 @@ interface ScheduleMonthGridProps {
   onDayZoom: (date: Date) => void
   onEventClick: (row: TodaysClassSessionRow) => void
   highlightStudentId?: string | null
+  statusFilters?: ReadonlySet<ScheduleStatusFilterKey>
   workingDays?: number[]
 }
 
@@ -32,6 +35,7 @@ export function ScheduleMonthGrid({
   onDayZoom,
   onEventClick,
   highlightStudentId,
+  statusFilters,
   workingDays,
 }: ScheduleMonthGridProps) {
   const gridDays = useMemo(() => getMonthGridDays(monthAnchor), [monthAnchor])
@@ -119,11 +123,27 @@ export function ScheduleMonthGrid({
               >
                 {visible.slice(0, MAX_VISIBLE_EVENTS).map((row) => {
                   const start = new Date(row.session.scheduledFor)
-                  const startMinute = start.getHours() * 60 + start.getMinutes()
+                  const startMinute = Number.isFinite(start.getTime())
+                    ? start.getHours() * 60 + start.getMinutes()
+                    : 0
+                  const primaryTime = fmtScheduleMinute(startMinute)
                   const colors = getSessionStatusColors(row.session.status)
                   const isLive = row.session.status === 'in_progress'
                   const isCancelled = row.session.status === 'cancelled'
-                  const dimmed = Boolean(highlightStudentId && row.studentId !== highlightStudentId)
+                  const isMissed = row.session.status === 'missed'
+                  const isGift = row.session.chargeUsdCents === 0
+                  const isDemo = row.session.demo === true
+                  const statusShort = isLive
+                    ? 'Live'
+                    : isMissed
+                      ? 'No show'
+                      : isDemo
+                        ? 'Demo'
+                        : null
+                  const dimmed =
+                    Boolean(highlightStudentId && row.studentId !== highlightStudentId) ||
+                    (statusFilters != null &&
+                      !sessionMatchesStatusFilter(row.session.status, statusFilters))
                   const highlighted = Boolean(highlightStudentId && row.studentId === highlightStudentId)
 
                   return (
@@ -131,14 +151,15 @@ export function ScheduleMonthGrid({
                       key={row.session.id}
                       type="button"
                       data-month-event
+                      title={primaryTime}
                       aria-label={formatClassSessionAriaLabel(row)}
                       className={cn(
-                        'chrome-motion flex w-full min-w-0 items-center gap-1 rounded-lg px-1.5 py-0.5 text-left text-[11px] leading-tight tracking-tight',
+                        'flex w-full min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight tracking-tight',
                         colors.bg,
-                        isLive && 'bg-amber-500/30',
-                        highlighted && 'brightness-[1.06]',
-                        dimmed && 'opacity-40',
-                        'hover:brightness-[0.97]',
+                        colors.border,
+                        colors.fg,
+                        highlighted && 'ring-2 ring-[var(--brand-blue)] ring-offset-1 ring-offset-[var(--paper)]',
+                        dimmed ? 'opacity-40' : null,
                       )}
                       onClick={(event) => {
                         event.stopPropagation()
@@ -146,16 +167,18 @@ export function ScheduleMonthGrid({
                       }}
                     >
                       <span
-                        className={cn('h-1.5 w-1.5 shrink-0 rounded-full', colors.accent)}
-                        aria-hidden
-                      />
-                      <span
                         className={cn(
-                          'truncate font-medium',
-                          isCancelled && 'line-through decoration-slate-500/70',
+                          'flex min-w-0 items-center gap-0.5 truncate font-medium',
+                          isCancelled && 'line-through decoration-white/70',
                         )}
                       >
-                        {fmtScheduleMinute(startMinute)} {row.studentName}
+                        {isGift ? (
+                          <Gift className="h-3 w-3 shrink-0" strokeWidth={2} aria-label="Gift" />
+                        ) : null}
+                        <span className="truncate">
+                          {primaryTime} {row.studentName}
+                          {statusShort ? ` · ${statusShort}` : ''}
+                        </span>
                       </span>
                     </button>
                   )

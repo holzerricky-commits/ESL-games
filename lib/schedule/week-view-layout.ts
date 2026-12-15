@@ -11,36 +11,49 @@ export type SessionStatusColor = {
   bg: string
   border: string
   accent: string
+  /** Text on solid filled cards */
+  fg: string
+  mutedFg: string
 }
 
 const UPCOMING_STATUS_COLORS: SessionStatusColor = {
-  bg: 'bg-blue-500/15',
-  border: 'border-blue-500/45',
-  accent: 'bg-blue-500',
+  bg: 'bg-[var(--status-info)]',
+  border: 'border-[var(--status-info)]',
+  accent: 'bg-white/70',
+  fg: 'text-white',
+  mutedFg: 'text-white/80',
 }
 
 export const SESSION_STATUS_COLORS: Record<string, SessionStatusColor> = {
   planned: UPCOMING_STATUS_COLORS,
   prepared: UPCOMING_STATUS_COLORS,
   in_progress: {
-    bg: 'bg-amber-500/20',
-    border: 'border-amber-500/55',
-    accent: 'bg-amber-500',
+    bg: 'bg-[var(--status-live)]',
+    border: 'border-[var(--status-live)]',
+    accent: 'bg-white/70',
+    fg: 'text-white',
+    mutedFg: 'text-white/80',
   },
   completed: {
-    bg: 'bg-slate-500/12',
-    border: 'border-slate-400/40',
-    accent: 'bg-slate-400',
+    bg: 'bg-[var(--status-ok)]',
+    border: 'border-[var(--status-ok)]',
+    accent: 'bg-white/70',
+    fg: 'text-white',
+    mutedFg: 'text-white/80',
   },
   cancelled: {
-    bg: 'bg-slate-500/10',
-    border: 'border-rose-400/35',
-    accent: 'bg-slate-400',
+    bg: 'bg-[var(--status-bad)]',
+    border: 'border-[var(--status-bad)]',
+    accent: 'bg-white/70',
+    fg: 'text-white',
+    mutedFg: 'text-white/80',
   },
   missed: {
-    bg: 'bg-rose-500/18',
-    border: 'border-rose-500/50',
-    accent: 'bg-rose-500',
+    bg: 'bg-[var(--ink)]',
+    border: 'border-[var(--ink)]',
+    accent: 'bg-white/70',
+    fg: 'text-white',
+    mutedFg: 'text-white/80',
   },
 }
 
@@ -57,7 +70,7 @@ export const SESSION_STATUS_LEGEND: ReadonlyArray<{
   { key: 'live', label: 'Live', colors: SESSION_STATUS_COLORS.in_progress },
   { key: 'completed', label: 'Completed', colors: SESSION_STATUS_COLORS.completed },
   { key: 'cancelled', label: 'Cancelled', colors: SESSION_STATUS_COLORS.cancelled },
-  { key: 'missed', label: 'Missed', colors: SESSION_STATUS_COLORS.missed },
+  { key: 'missed', label: 'No show', colors: SESSION_STATUS_COLORS.missed },
 ]
 
 export function getWeekStart(date: Date, weekStartsOn: 0 | 1 = WEEK_STARTS_ON): Date {
@@ -265,8 +278,6 @@ export function isScheduleGridSlotOccupied(
     if (block.dayIndex !== dayIndex) continue
     const when = new Date(block.row.session.scheduledFor)
     if (!Number.isFinite(when.getTime())) continue
-    const status = block.row.session.status
-    if (status === 'cancelled' || status === 'missed') continue
     const start = when.getHours() * 60 + when.getMinutes()
     const end = start + Math.max(0, block.row.session.durationMin)
     if (rangesOverlapMinutes(slotStartMinute, slotEnd, start, end)) return true
@@ -297,10 +308,23 @@ export function gridHeightPx(config: TeacherWeeklyScheduleConfig, pxPerMinute: n
   return (config.endMinute - config.startMinute) * pxPerMinute
 }
 
+/** Hour marks inside the grid (excludes the end edge — use for row lines). */
 export function hourLabelsForRange(startMinute: number, endMinute: number): Array<{ minute: number; label: string }> {
   const out: Array<{ minute: number; label: string }> = []
   for (let minute = startMinute; minute < endMinute; minute += 60) {
     out.push({ minute, label: fmtScheduleMinute(minute) })
+  }
+  return out
+}
+
+/** Time-rail labels including the working-hours end (e.g. 5:00 PM for a 12–5 day). */
+export function hourAxisLabelsForRange(
+  startMinute: number,
+  endMinute: number,
+): Array<{ minute: number; label: string }> {
+  const out = hourLabelsForRange(startMinute, endMinute)
+  if (endMinute > startMinute && out[out.length - 1]?.minute !== endMinute) {
+    out.push({ minute: endMinute, label: fmtScheduleMinute(endMinute) })
   }
   return out
 }

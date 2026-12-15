@@ -22,11 +22,11 @@ const PREFERRED_START_TIMEOUT_MS = 350
 
 /** Plain-English hint when no Chinese voice is available to the browser. */
 export const CHINESE_SPEECH_INSTALL_HINT =
-  'No Chinese voice in this browser. If Windows already has Chinese speech, restart Chrome/Edge or try Edge. Otherwise: Settings → Time & language → Language → Chinese → Speech.'
+  'No Chinese voice in this browser. For the most natural sound, use Edge and install a Chinese neural speech pack: Settings → Time & language → Language → Chinese → Speech. Then restart the browser.'
 
 /** One-line hint for the translate dock (full text in toast if they tap). */
 export const CHINESE_SPEECH_INSTALL_HINT_SHORT =
-  'No Chinese voice in this browser — restart Chrome/Edge, or try Edge.'
+  'No Chinese voice — try Edge with a Chinese neural speech pack.'
 
 function localeBonus(lang: string, table: Record<string, number>): number {
   const normalized = lang.toLowerCase().replace('_', '-')
@@ -39,11 +39,13 @@ function localeBonus(lang: string, table: Record<string, number>): number {
   return 10
 }
 
-/** Score for “sounds good” first attempt (Google / Natural over robotic Desktop). */
+/** Score for “sounds good” first attempt (Natural / Neural / Google over robotic Desktop). */
 function niceBonus(v: VoiceLike): number {
   let s = 0
   const name = v.name.toLowerCase()
   if (name.includes('natural') || name.includes('neural') || name.includes('enhanced')) s += 40
+  // Edge/Windows Chinese neural packs often omit “Natural” in the label.
+  if (name.includes('xiaoxiao') || name.includes('online')) s += 28
   if (name.includes('google')) s += 30
   if (name.includes('microsoft')) s += 8
   if (
@@ -139,13 +141,15 @@ export function isReliableEnglishVoice(v: VoiceLike): boolean {
 
 /**
  * Chrome often marks Windows Chinese TTS as non-local even when the pack is installed.
- * Accept Microsoft / known desktop Chinese voices; still skip pure Google cloud Mandarin.
+ * Accept Microsoft / known desktop Chinese voices for timed fallback.
+ * Skip Google cloud and neural/online packs — those are preferred, not the fallback.
  */
 export function isReliableChineseVoice(v: VoiceLike): boolean {
   if (!isChineseVoiceLike(v)) return false
-  if (v.localService) return true
   const name = v.name.toLowerCase()
   if (name.includes('google')) return false
+  if (name.includes('natural') || name.includes('neural') || name.includes('online')) return false
+  if (v.localService) return true
   if (name.includes('microsoft')) return true
   if (
     name.includes('huihui') ||
@@ -229,8 +233,8 @@ export type SpeakVoicePair = {
 
 /**
  * Which voices to use on a speak click.
- * - English: nice first, Microsoft/local as timed fallback (unless sticky / same voice).
- * - Chinese: Microsoft/local first when present; Google only if no reliable voice (no timer fallback).
+ * English and Chinese: nice/neural first, Microsoft/local as timed fallback
+ * (unless sticky / same voice).
  */
 export function resolveSpeakVoices(
   voices: ReadonlyArray<VoiceLike>,
@@ -239,11 +243,6 @@ export function resolveSpeakVoices(
 ): SpeakVoicePair {
   const preferred = pickPreferredVoice(voices, langPrefix)
   const reliable = pickReliableVoice(voices, langPrefix)
-
-  if (langPrefix === 'zh') {
-    if (reliable) return { primary: reliable, fallback: null }
-    return { primary: preferred, fallback: null }
-  }
 
   const sticky = options?.stickyReliableOnly === true
   const useReliableOnly = sticky || !preferred || (reliable != null && sameVoice(preferred, reliable))
@@ -317,9 +316,9 @@ function clearSpeakKey(speakKey: string): void {
 /**
  * Speak text with the browser voice for `en` or `zh`.
  *
- * English: nice first (Google / Natural); Microsoft fallback if nice fails to start.
- * Chinese: Microsoft/local first when present; Google only if that is the only option.
- * Preferred English speak() stays on the click handler (Chrome drops delayed first speaks).
+ * Nice/neural first (Natural / Xiaoxiao / Google); Microsoft desktop as timed fallback
+ * if preferred fails to start. Preferred speak() stays on the click handler
+ * (Chrome drops delayed first speaks).
  */
 function speakWithLang(text: string, langPrefix: 'en' | 'zh', fallbackLang: string): boolean {
   if (typeof window === 'undefined') return false
@@ -415,7 +414,7 @@ export function speakEnglish(text: string): boolean {
 }
 
 /**
- * Speak Chinese text with a reliable browser voice when available.
+ * Speak Chinese text with the nicest available browser voice (neural when present).
  * Returns false if no Chinese voice is available, or text is empty.
  */
 export function speakChinese(text: string): boolean {

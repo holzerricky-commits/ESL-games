@@ -3,13 +3,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DAY_LABELS, fmtScheduleMinute, scheduleMinuteOptions } from '@/lib/schedule/schedule-time-labels'
 import { dateInWeekForDayOfWeek, recurringLabel } from '@/lib/schedule/week-view-layout'
-  import {
+import {
   CLASS_DURATION_MAX,
   CLASS_DURATION_MIN,
   CLASS_DURATION_PRESETS,
   isClassDurationPreset,
   normalizeClassDurationMinutes,
 } from '@/lib/schedule/class-duration'
+import {
+  DEFAULT_STUDENT_TIME_ZONE,
+  formatDualClassTime,
+  formatStudentTimePreview,
+  resolveStudentTimeZone,
+} from '@/lib/schedule/zoned-time'
 import type { TeacherWeeklyScheduleConfig } from '@/lib/types'
 
 const selectClass =
@@ -25,7 +31,7 @@ export interface SlotFormValues {
 interface SlotFormFieldsProps {
   values: SlotFormValues
   onChange: (patch: Partial<SlotFormValues>) => void
-  students: Array<{ id: string; name: string }>
+  students: Array<{ id: string; name: string; timeZone?: string }>
   config: TeacherWeeklyScheduleConfig
   studentIdLocked?: boolean
   hideStudentField?: boolean
@@ -45,8 +51,15 @@ export function SlotFormFields({
   anchorDate = null,
 }: SlotFormFieldsProps) {
   const workingDays = config.workingDays.length > 0 ? config.workingDays : [1, 2, 3, 4, 5]
-  const minuteOptions = scheduleMinuteOptions(config.startMinute, config.endMinute)
-  const dayOptions = workingDays
+  const minuteOptionsBase = scheduleMinuteOptions(config.startMinute, config.endMinute)
+  const minuteOptions = minuteOptionsBase.some((item) => item.value === values.startMinute)
+    ? minuteOptionsBase
+    : [...minuteOptionsBase, { value: values.startMinute, label: fmtScheduleMinute(values.startMinute) }].sort(
+        (a, b) => a.value - b.value,
+      )
+  const dayOptions = workingDays.includes(values.dayOfWeek)
+    ? workingDays
+    : [...workingDays, values.dayOfWeek].sort((a, b) => a - b)
   const [otherMode, setOtherMode] = useState(() => !isClassDurationPreset(values.durationMinutes))
   const [otherDraft, setOtherDraft] = useState(String(values.durationMinutes))
   const selectValue = otherMode ? 'other' : String(values.durationMinutes)
@@ -61,6 +74,21 @@ export function SlotFormFields({
     if (!otherVisible) return null
     return `${CLASS_DURATION_MIN}–${CLASS_DURATION_MAX} minutes`
   }, [otherVisible])
+
+  const studentTimeZone = useMemo(() => {
+    const selected = students.find((row) => row.id === values.studentId)
+    return resolveStudentTimeZone(selected ?? { timeZone: DEFAULT_STUDENT_TIME_ZONE })
+  }, [students, values.studentId])
+
+  const studentTimePreview = useMemo(() => {
+    if (!values.studentId) return null
+    return formatStudentTimePreview({
+      dayOfWeek: values.dayOfWeek,
+      startMinute: values.startMinute,
+      studentTimeZone,
+      from: anchorDate ?? undefined,
+    })
+  }, [values.studentId, values.dayOfWeek, values.startMinute, studentTimeZone, anchorDate])
 
   return (
     <div className="space-y-3">
@@ -171,11 +199,15 @@ export function SlotFormFields({
       {showRecurringHint ? (
         <p className="text-xs text-muted-foreground">
           {recurringLabel(values.dayOfWeek, values.startMinute)} · {values.durationMinutes} min
+          {studentTimePreview ? ` · ${studentTimePreview}` : null}
         </p>
       ) : anchorDate ? (
         <p className="text-xs text-muted-foreground">
           {onceClassLabel(anchorDate, values.dayOfWeek, values.startMinute, values.durationMinutes)}
+          {studentTimePreview ? ` · ${studentTimePreview}` : null}
         </p>
+      ) : studentTimePreview ? (
+        <p className="text-xs text-muted-foreground">{studentTimePreview}</p>
       ) : null}
     </div>
   )
@@ -210,16 +242,20 @@ function onceClassLabel(
   return `One time · ${datePart} at ${fmtScheduleMinute(startMinute)} · ${durationMinutes} min`
 }
 
-export function formatSessionDateTime(iso: string): string {
+export function formatSessionDateTime(iso: string, studentTimeZone?: string): string {
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return iso
-  return d.toLocaleString('en-US', {
+  const primary = d.toLocaleString('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   })
+  if (!studentTimeZone) return primary
+  const dual = formatDualClassTime(iso, studentTimeZone)
+  if (!dual?.secondary) return primary
+  return `${primary} · ${dual.secondary}`
 }
 
 export { fmtScheduleMinute }

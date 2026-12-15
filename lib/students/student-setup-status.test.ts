@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  resolveStudentHomeSection,
   resolveStudentSetupStatus,
   studentHasBookedClass,
 } from '@/lib/students/student-setup-status'
@@ -24,6 +25,26 @@ function session(overrides: Partial<StudentClassSession>): StudentClassSession {
     ...overrides,
   }
 }
+
+describe('student home section', () => {
+  it('opens on Now when the url has no section', () => {
+    expect(resolveStudentHomeSection(undefined)).toBe('now')
+    expect(resolveStudentHomeSection(null)).toBe('now')
+    expect(resolveStudentHomeSection('')).toBe('now')
+  })
+
+  it('keeps Payments instead of bouncing back to Now', () => {
+    expect(resolveStudentHomeSection('payments')).toBe('payments')
+  })
+
+  it('still accepts the other home sections', () => {
+    expect(resolveStudentHomeSection('classes')).toBe('classes')
+    expect(resolveStudentHomeSection('curriculum')).toBe('curriculum')
+    expect(resolveStudentHomeSection('words')).toBe('words')
+    expect(resolveStudentHomeSection('info')).toBe('info')
+    expect(resolveStudentHomeSection('not-a-section')).toBe('now')
+  })
+})
 
 describe('student setup status', () => {
   it('treats booked classes as schedule complete even without weekly slot', () => {

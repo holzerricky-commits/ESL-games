@@ -29,6 +29,7 @@ interface StudentsRosterToolbarProps {
   viewMode: StudentsRosterViewMode
   onViewModeChange: (value: StudentsRosterViewMode) => void
   onBreakCount: number
+  formerCount: number
   needsSetupCount: number
   className?: string
 }
@@ -36,7 +37,7 @@ interface StudentsRosterToolbarProps {
 const STATUS_OPTIONS: Array<{
   value: StudentsRosterStatusFilter
   label: string
-  count?: (needsSetup: number, onBreak: number) => number | null
+  count?: (needsSetup: number, onBreak: number, former: number) => number | null
 }> = [
   { value: 'active', label: 'Active' },
   {
@@ -48,6 +49,11 @@ const STATUS_OPTIONS: Array<{
     value: 'onBreak',
     label: 'On break',
     count: (_needsSetup, onBreak) => (onBreak > 0 ? onBreak : null),
+  },
+  {
+    value: 'former',
+    label: 'Former',
+    count: (_needsSetup, _onBreak, former) => (former > 0 ? former : null),
   },
 ]
 
@@ -61,6 +67,7 @@ export function StudentsRosterToolbar({
   viewMode,
   onViewModeChange,
   onBreakCount,
+  formerCount,
   needsSetupCount,
   className,
 }: StudentsRosterToolbarProps) {
@@ -83,7 +90,7 @@ export function StudentsRosterToolbar({
 
       <div className="flex flex-wrap items-center gap-0.5" role="radiogroup" aria-label="Filter by status">
         {STATUS_OPTIONS.map((option) => {
-          const count = option.count?.(needsSetupCount, onBreakCount)
+          const count = option.count?.(needsSetupCount, onBreakCount, formerCount)
           return (
             <button
               key={option.value}

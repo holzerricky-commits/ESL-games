@@ -448,6 +448,7 @@ describe('spread-session-store', () => {
     store.checkpointNow()
     expect(loadSpreadSession(key, storage).commands).toHaveLength(1)
     expect(store.getState().doc.meta.dirty).toBe(false)
+    expect(loadSpreadSession(key, storage).meta.dirty).toBe(false)
   })
 
   it('forces a checkpoint after max dirty age even while drawing stays hot', () => {

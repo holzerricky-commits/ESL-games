@@ -3,6 +3,7 @@ import type { AnnotationCommand } from '@/lib/books/annotation-command-types'
 import {
   hydrateSpreadSessionFromOwnerPages,
   mapCommandPageToSpread,
+  mergeSpreadSessionKeepingRicherInk,
   mergeSpreadSessionPageOwnedFromOwnerPages,
   mergeSpreadSessionStampCalloutsFromOwnerPages,
   projectSpreadSessionToOwnerPages,
@@ -237,6 +238,68 @@ describe('mergeSpreadSessionPageOwnedFromOwnerPages', () => {
       expect(text.text).toBe('keep me')
       expect(text.x).toBeCloseTo(0.25, 6)
     }
+  })
+})
+
+describe('mergeSpreadSessionKeepingRicherInk', () => {
+  const layout = {
+    spreadOverlayWidthPx: 200,
+    spreadPageWidthPx: 100,
+    leftPageOriginXPx: 0,
+    rightPageOriginXPx: 100,
+    seamNormX: 0.5,
+  }
+
+  it('keeps page strokes the spread checkpoint is missing', () => {
+    const session: AnnotationCommand[] = [
+      { kind: 'line', id: 'old', a: [0.1, 0.1], b: [0.2, 0.2], color: '#111' },
+    ]
+    const left: AnnotationCommand[] = [
+      { kind: 'line', id: 'old', a: [0.2, 0.2], b: [0.4, 0.4], color: '#111' },
+      { kind: 'stroke', id: 'dec', tool: 'pen', points: [[0.1, 0.2], [0.3, 0.4]], color: '#111' },
+      { kind: 'stroke', id: 'dec2', tool: 'marker', points: [[0.2, 0.2], [0.4, 0.5]], color: '#ffff00' },
+    ]
+    const merged = mergeSpreadSessionKeepingRicherInk(session, left, [], layout, 4)
+    const ids = merged.map((cmd) => cmd.id)
+    expect(ids).toContain('old')
+    expect(ids).toContain('dec')
+    expect(ids).toContain('dec2')
+  })
+
+  it('keeps a newer session stroke when the page copy is larger', () => {
+    const session: AnnotationCommand[] = [
+      { kind: 'line', id: 'only-session', a: [0.05, 0.05], b: [0.15, 0.15], color: '#111' },
+    ]
+    const left: AnnotationCommand[] = [
+      { kind: 'line', id: 'p1', a: [0.2, 0.2], b: [0.3, 0.3], color: '#111' },
+      { kind: 'line', id: 'p2', a: [0.4, 0.4], b: [0.5, 0.5], color: '#111' },
+    ]
+    const merged = mergeSpreadSessionKeepingRicherInk(session, left, [], layout, 3)
+    expect(merged.map((cmd) => cmd.id).sort()).toEqual(['only-session', 'p1', 'p2'])
+  })
+
+  it('does not rebuild a saved clear from the page backup', () => {
+    const left: AnnotationCommand[] = [
+      { kind: 'line', id: 'p1', a: [0.2, 0.2], b: [0.3, 0.3], color: '#111' },
+    ]
+    expect(mergeSpreadSessionKeepingRicherInk([], left, [], layout, 2)).toEqual([])
+  })
+
+  it('does not map page ink through an unmeasured layout', () => {
+    const session: AnnotationCommand[] = [
+      { kind: 'line', id: 'keep', a: [0.2, 0.3], b: [0.4, 0.5], color: '#111' },
+    ]
+    const left: AnnotationCommand[] = [
+      { kind: 'line', id: 'page', a: [0.2, 0.2], b: [0.3, 0.3], color: '#111' },
+    ]
+    const merged = mergeSpreadSessionKeepingRicherInk(
+      session,
+      left,
+      [],
+      { ...layout, spreadOverlayWidthPx: 0, spreadPageWidthPx: 0 },
+      1,
+    )
+    expect(merged.map((cmd) => cmd.id)).toEqual(['keep'])
   })
 })
 

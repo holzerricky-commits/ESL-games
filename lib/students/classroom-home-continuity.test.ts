@@ -3,7 +3,9 @@ import type { StudentClassSession } from '@/lib/types'
 import {
   classroomHomeCompletedStreak,
   classroomHomeLastTime,
+  classroomHomePreviousCompletedClass,
   classroomHomeShouldShowStreak,
+  classroomHomeWelcomeWarmupScope,
 } from '@/lib/students/classroom-home-continuity'
 
 function session(
@@ -108,5 +110,43 @@ describe('classroomHomeLastTime', () => {
         ],
       }),
     ).toBeNull()
+  })
+})
+
+describe('classroomHomeWelcomeWarmupScope', () => {
+  it('reads lesson pin and class window from the previous completed class', () => {
+    const previous = classroomHomePreviousCompletedClass(
+      [
+        session({
+          id: 'old',
+          status: 'completed',
+          scheduledFor: '2026-08-01T10:00:00.000Z',
+          classStartedAt: '2026-08-01T10:00:00.000Z',
+          classEndedAt: '2026-08-01T10:30:00.000Z',
+          durationMin: 30,
+          selectedSection: {
+            id: 'sec',
+            type: 'lesson',
+            bookId: 'book',
+            bookTitle: 'Book',
+            unitId: 'unit',
+            unitTitle: 'Unit',
+            lessonId: 'lesson-1',
+            lessonTitle: 'Lesson 1',
+            title: 'Lesson 1',
+          },
+        }),
+        session({ id: 'today', status: 'planned', scheduledFor: '2026-08-08T10:00:00.000Z' }),
+      ],
+      'today',
+    )
+
+    expect(classroomHomeWelcomeWarmupScope(previous)).toEqual({
+      lastLesson: { bookId: 'book', unitId: 'unit', lessonId: 'lesson-1' },
+      lastClassWindow: {
+        startMs: Date.parse('2026-08-01T10:00:00.000Z'),
+        endMs: Date.parse('2026-08-01T10:30:00.000Z'),
+      },
+    })
   })
 })

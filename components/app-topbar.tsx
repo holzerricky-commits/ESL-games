@@ -80,7 +80,7 @@ export function AppTopbar({ sidebarCollapsed = false, onToggleSidebar }: AppTopb
           </Link>
 
           <div
-            className="flex items-center gap-2 rounded-full py-1 pr-1.5 pl-1 sm:pr-2.5"
+            className="flex items-center gap-2 rounded-md py-1 pr-1.5 pl-1 sm:pr-2.5"
             title="Teacher Ricky"
           >
             <span className="chrome-avatar h-8 w-8" aria-hidden>
@@ -98,7 +98,7 @@ export function AppTopbar({ sidebarCollapsed = false, onToggleSidebar }: AppTopb
         </div>
       </div>
 
-      {/* Mobile page pills — same soft-sky language as the left menu */}
+      {/* Mobile page nav — matches desktop chrome */}
       <nav
         className="flex gap-1 overflow-x-auto border-t border-[var(--chrome-frost-border)] px-3 py-2 lg:hidden"
         aria-label="Main"

@@ -4,7 +4,7 @@ import type { RefObject } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { Puzzle, Vault } from 'lucide-react'
+import { Vault } from 'lucide-react'
 import { BOOK_PDF_TEXT_SELECT_LAYER_Z } from '@/components/students/book-page-annotation-layer/constants'
 import { usePdfPageTextGeometry } from '@/components/students/fullscreen-book-overlay/hooks/usePdfPageTextGeometry'
 import { SELECTION_CONTEXT_BAR_SURFACE } from '@/components/students/selection-context-bar/selection-context-bar-styles'
@@ -21,6 +21,7 @@ import {
 import { buildBlockLineBands, lineRectsForRuns, wordRectOnLine } from '@/lib/books/pdf-page-selection-rects'
 import { buildTextBlocks } from '@/lib/books/pdf-page-text-blocks'
 import { pickSelectedRuns, pickWordAtPoint, type PdfPageWordPick } from '@/lib/books/pdf-page-word-pick'
+import { shouldYieldPdfTextSelectPointer } from '@/lib/books/pdf-text-select-pointer-hole'
 import { isOverVaultDropTarget, setVaultDrag } from '@/lib/lesson-vault/vault-drag'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +50,31 @@ const CLICK_SNAP_PX = 10
 const DRAG_SNAP_PX = 28
 /** Larger than any page-normalized distance: a locked drag always finds a word in its block. */
 const UNLIMITED_NORM_DISTANCE = 10
+
+/**
+ * Selection context bar lives under this layer (session z-40, bar inside; we are z-45).
+ * Peek through so bar / popover controls stay clickable when they float over PDF text.
+ */
+function isUnderSelectionContextChrome(el: Element | null): boolean {
+  if (!el || !(el instanceof Element)) return false
+  return Boolean(
+    el.closest('[data-selection-context-bar]') ||
+      el.closest('[data-slot="popover-content"]') ||
+      el.closest('[data-slot="dropdown-menu-content"]'),
+  )
+}
+
+function peekElementUnderLayer(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number,
+): Element | null {
+  const prev = layer.style.pointerEvents
+  layer.style.pointerEvents = 'none'
+  const under = document.elementFromPoint(clientX, clientY)
+  layer.style.pointerEvents = prev
+  return under
+}
 
 function normRectsToClient(rects: readonly NormRect[], pageRect: DOMRectReadOnly): ClientRect[] {
   return rects.map((r) => ({
@@ -88,11 +114,12 @@ type PagePanelProps = {
   unitFilePath: string | null
   boxesEpoch: number
   onPassThroughPointerDown: (e: PointerEvent) => void
+  /** When true under the pointer, punch through so MOVE can select annotations over PDF text. */
+  isAnnotationAtClientPoint?: (clientX: number, clientY: number) => boolean
   /** Page that owns the current selection; other pages clear theirs. */
   selectionOwnerPage: number | null
   onSelectionStart: (pageNumber: number) => void
   onSaveToVault?: (input: BookTextVaultSaveInput) => void
-  onSaveToGrammar?: (input: BookTextVaultSaveInput) => void
 }
 
 function PageTextSelectPanel({
@@ -103,10 +130,10 @@ function PageTextSelectPanel({
   unitFilePath,
   boxesEpoch,
   onPassThroughPointerDown,
+  isAnnotationAtClientPoint,
   selectionOwnerPage,
   onSelectionStart,
   onSaveToVault,
-  onSaveToGrammar,
 }: PagePanelProps) {
   const { runs, ready } = usePdfPageTextGeometry(pdf, pageNumber, active, {
     unitFilePath,
@@ -262,6 +289,39 @@ function PageTextSelectPanel({
     return () => document.removeEventListener('copy', onCopy)
   }, [active])
 
+  // Punch a hole while the pointer is over selection chrome or a selectable annotation.
+  // Without this, z-45 text-select steals hover/click from the z-40 session layer.
+  useEffect(() => {
+    if (!active) return
+    const syncPointerHole = (clientX: number, clientY: number) => {
+      const layer = layerRef.current
+      if (!layer) return
+      const under = peekElementUnderLayer(layer, clientX, clientY)
+      const yieldPointer = shouldYieldPdfTextSelectPointer({
+        draggingTextSelection: draggingRef.current,
+        wordDragActive: wordDragRef.current != null,
+        overSelectionChrome: isUnderSelectionContextChrome(under),
+        annotationHit: isAnnotationAtClientPoint?.(clientX, clientY) === true,
+      })
+      layer.style.pointerEvents = yieldPointer ? 'none' : 'auto'
+    }
+    const onMove = (e: PointerEvent) => {
+      syncPointerHole(e.clientX, e.clientY)
+    }
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return
+      syncPointerHole(e.clientX, e.clientY)
+    }
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerdown', onDown, true)
+      const layer = layerRef.current
+      if (layer) layer.style.pointerEvents = 'auto'
+    }
+  }, [active, isAnnotationAtClientPoint])
+
   const resolveHit = useCallback(
     (
       clientX: number,
@@ -326,9 +386,68 @@ function PageTextSelectPanel({
     [resolveHit, pick, onSaveToVault, pointInHighlight],
   )
 
+  const deferToElementBelow = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, under: Element) => {
+      const layer = layerRef.current
+      if (!layer) return
+      layer.style.pointerEvents = 'none'
+      if (under instanceof HTMLElement) {
+        under.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            pointerId: e.pointerId,
+            pointerType: e.pointerType,
+            button: e.button,
+            buttons: e.buttons,
+            ctrlKey: e.ctrlKey,
+            shiftKey: e.shiftKey,
+            altKey: e.altKey,
+            metaKey: e.metaKey,
+          }),
+        )
+      }
+      const restore = () => {
+        layer.style.pointerEvents = 'auto'
+        window.removeEventListener('pointerup', restore, true)
+        window.removeEventListener('pointercancel', restore, true)
+      }
+      window.addEventListener('pointerup', restore, true)
+      window.addEventListener('pointercancel', restore, true)
+    },
+    [],
+  )
+
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!active || !ready || e.button !== 0) return
+      if (!active || e.button !== 0) return
+      const layer = layerRef.current
+      if (layer) {
+        const under = peekElementUnderLayer(layer, e.clientX, e.clientY)
+        if (isUnderSelectionContextChrome(under) && under) {
+          deferToElementBelow(e, under)
+          return
+        }
+      }
+      // Annotation over stamped PDF text: yield before resolveHit so MOVE can select.
+      if (isAnnotationAtClientPoint?.(e.clientX, e.clientY)) {
+        if (layer) {
+          layer.style.pointerEvents = 'none'
+          onPassThroughPointerDown(e.nativeEvent)
+          layer.style.pointerEvents = 'auto'
+        }
+        return
+      }
+      if (!ready) {
+        if (layer) {
+          layer.style.pointerEvents = 'none'
+          onPassThroughPointerDown(e.nativeEvent)
+          layer.style.pointerEvents = 'auto'
+        }
+        return
+      }
       if (pick && onSaveToVault && pointInHighlight(e.clientX, e.clientY)) {
         startWordDrag(e)
         return
@@ -336,7 +455,6 @@ function PageTextSelectPanel({
       const hit = resolveHit(e.clientX, e.clientY)
       if (hit == null) {
         clearSelection()
-        const layer = layerRef.current
         if (layer) {
           layer.style.cursor = 'default'
           layer.style.pointerEvents = 'none'
@@ -368,9 +486,11 @@ function PageTextSelectPanel({
       resolveHit,
       clearSelection,
       onPassThroughPointerDown,
+      isAnnotationAtClientPoint,
       onSelectionStart,
       pageNumber,
       previewSelection,
+      deferToElementBelow,
     ],
   )
 
@@ -431,12 +551,6 @@ function PageTextSelectPanel({
     [pick, onSaveToVault, pageNumber, clearSelection],
   )
 
-  const saveCurrentPickToGrammar = useCallback(() => {
-    if (!pick || !onSaveToGrammar) return
-    onSaveToGrammar({ pdfPage: pageNumber, word: pick.word, sentence: pick.sentence })
-    clearSelection()
-  }, [pick, onSaveToGrammar, pageNumber, clearSelection])
-
   if (!active) return null
 
   const pageRect = pageRootRef.current?.getBoundingClientRect() ?? null
@@ -459,7 +573,7 @@ function PageTextSelectPanel({
   const firstRect = highlightClient[0]
   const lastRect = highlightClient[highlightClient.length - 1]
   const saveBarStyle =
-    pick && (onSaveToVault || onSaveToGrammar) && firstRect && lastRect
+    pick && onSaveToVault && firstRect && lastRect
       ? firstRect.top - SAVE_BAR_GAP_PX >= SAVE_BAR_MIN_TOP_PX
         ? {
             left: firstRect.left + firstRect.width / 2,
@@ -574,18 +688,6 @@ function PageTextSelectPanel({
               Save to vault
             </button>
           ) : null}
-          {onSaveToVault && onSaveToGrammar ? <span className="mx-0.5 h-5 w-px bg-white/15" aria-hidden /> : null}
-          {onSaveToGrammar ? (
-            <button
-              type="button"
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-[#f4f4f5] hover:bg-[#3f3f46]"
-              title="Save this sentence for grammar review; the selected words become the form to practise"
-              onClick={saveCurrentPickToGrammar}
-            >
-              <Puzzle className="h-4 w-4" aria-hidden />
-              Save to grammar
-            </button>
-          ) : null}
         </div>,
             document.body,
           )
@@ -609,10 +711,10 @@ export type BookPdfTextSelectLayerProps = {
   rightPageHasSelectableText: boolean
   leftPageCaptureRef: RefObject<HTMLDivElement | null>
   rightPageCaptureRef: RefObject<HTMLDivElement | null>
+  /** Geometry hit: annotation under pointer → punch through for MOVE. */
+  isAnnotationAtClientPoint?: (clientX: number, clientY: number) => boolean
   /** Shows Save to vault beside the selection when set. */
   onSaveToVault?: (input: BookTextVaultSaveInput) => void
-  /** Shows Save to grammar beside the selection when set. */
-  onSaveToGrammar?: (input: BookTextVaultSaveInput) => void
 }
 
 export function BookPdfTextSelectLayer({
@@ -630,8 +732,8 @@ export function BookPdfTextSelectLayer({
   rightPageHasSelectableText,
   leftPageCaptureRef,
   rightPageCaptureRef,
+  isAnnotationAtClientPoint,
   onSaveToVault,
-  onSaveToGrammar,
 }: BookPdfTextSelectLayerProps) {
   const [selectionOwnerPage, setSelectionOwnerPage] = useState<number | null>(null)
 
@@ -683,10 +785,10 @@ export function BookPdfTextSelectLayer({
           unitFilePath={unitFilePath}
           boxesEpoch={boxesEpoch}
           onPassThroughPointerDown={passThroughPointerDown}
+          isAnnotationAtClientPoint={isAnnotationAtClientPoint}
           selectionOwnerPage={selectionOwnerPage}
           onSelectionStart={setSelectionOwnerPage}
           onSaveToVault={onSaveToVault}
-          onSaveToGrammar={onSaveToGrammar}
         />
       </div>
       {rightActive && spreadRightPage != null ? (
@@ -706,10 +808,10 @@ export function BookPdfTextSelectLayer({
             unitFilePath={unitFilePath}
             boxesEpoch={boxesEpoch}
             onPassThroughPointerDown={passThroughPointerDown}
+            isAnnotationAtClientPoint={isAnnotationAtClientPoint}
             selectionOwnerPage={selectionOwnerPage}
             onSelectionStart={setSelectionOwnerPage}
             onSaveToVault={onSaveToVault}
-            onSaveToGrammar={onSaveToGrammar}
           />
         </div>
       ) : null}

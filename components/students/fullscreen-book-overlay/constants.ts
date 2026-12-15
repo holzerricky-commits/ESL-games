@@ -20,11 +20,11 @@ export const CLASS_LAUNCH_CHROME =
  * Solid dark control on the gold launch mat — high contrast, soft shadow, color-only states.
  */
 export const CLASS_LAUNCH_BTN =
-  'rounded-full border-2 border-[#2a1a08] bg-[#3d2810] font-bold tracking-wide text-[#fff8e8] shadow-[0_4px_14px_rgba(45,28,8,0.2)] transition-colors hover:bg-[#4f3514] active:bg-[#2a1a08] disabled:pointer-events-none disabled:opacity-40'
+  'rounded-full border border-white/20 bg-white/12 font-bold tracking-wide text-white shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-colors hover:bg-white/20 active:bg-white/10 disabled:pointer-events-none disabled:opacity-40'
 
-/** Cream secondary control on the gold launch mat. */
+/** Secondary control on the teaching-desk launch mat. */
 export const CLASS_LAUNCH_BTN_SECONDARY =
-  'rounded-full border-2 border-[#3d2810]/90 bg-[#fff8e8] font-bold tracking-wide text-[#3d2810] shadow-[0_4px_14px_rgba(45,28,8,0.14)] transition-colors hover:bg-white active:bg-[#f3e6c8] disabled:pointer-events-none disabled:opacity-40'
+  'rounded-full border border-white/25 bg-transparent font-bold tracking-wide text-white/85 shadow-none transition-colors hover:bg-white/10 active:bg-white/5 disabled:pointer-events-none disabled:opacity-40'
 
 export function makeUnitFileUrl(filePath: string): string {
   return `/api/book-file?path=${encodeURIComponent(filePath)}`

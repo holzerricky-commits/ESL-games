@@ -348,8 +348,9 @@ export function createInkSessionStore<TDoc extends InkSessionDocument>(
 
   function runCheckpointWrite(): void {
     if (destroyed || !doc.meta.dirty) return
-    options.saveCheckpoint(doc)
-    doc = {
+    // Persist the clean snapshot. Saving `dirty: true` made the next open treat a
+    // finished write as an unsaved baseline and skip rewriting the merged page.
+    const saved: TDoc = {
       ...doc,
       meta: {
         ...doc.meta,
@@ -357,6 +358,8 @@ export function createInkSessionStore<TDoc extends InkSessionDocument>(
         updatedAt: now(),
       },
     }
+    options.saveCheckpoint(saved)
+    doc = saved
     dirtySinceMs = null
     clearMaxDirtyAgeTimer()
   }

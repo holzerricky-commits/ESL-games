@@ -141,3 +141,9 @@ export const interactiveVocabPageHighlightsEnabled = true
  * Set `false` to restore cache-first display (Phase 1–2 behavior).
  */
 export const bookReaderLivePdfPrimaryEnabled = true
+
+/**
+ * WELCOME warm-up: paper flashcards that enlarge in a dialog (v8 desk).
+ * On — word and Chinese stay visible; click enlarges the card.
+ */
+export const welcomeWarmupEnlargeEnabled = true

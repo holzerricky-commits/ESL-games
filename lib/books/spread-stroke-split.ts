@@ -214,6 +214,19 @@ export type SpreadInkLayout = {
   seamNormX: number
 }
 
+/**
+ * False until the spread has been measured.
+ * Width alone is not enough: before the page boxes are measured both origins are 0,
+ * and mapping through that layout stacks the right page onto the left and then deletes it.
+ */
+export function spreadInkLayoutIsMeasured(layout: SpreadInkLayout): boolean {
+  return (
+    layout.spreadOverlayWidthPx > 0 &&
+    layout.spreadPageWidthPx > 0 &&
+    layout.rightPageOriginXPx > layout.leftPageOriginXPx
+  )
+}
+
 function mapSpreadChainToPageNorm(
   chain: readonly (readonly [number, number])[],
   pageOriginXPx: number,

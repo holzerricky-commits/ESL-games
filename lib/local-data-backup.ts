@@ -59,7 +59,7 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       readerProgressRes,
       lessonVaultRes,
       lessonVaultPicturesRes,
-      lessonGrammarRes,
+      practiceSheetsRes,
     ] = await Promise.all([
       fetch('/api/local-data/students', { cache: 'no-store' }),
       fetch('/api/local-data/student-progress', { cache: 'no-store' }),
@@ -71,7 +71,7 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       fetch('/api/local-data/reader-progress', { cache: 'no-store' }),
       fetch('/api/local-data/lesson-vault', { cache: 'no-store' }),
       fetch('/api/local-data/lesson-vault/pictures', { cache: 'no-store' }),
-      fetch('/api/local-data/lesson-grammar', { cache: 'no-store' }),
+      fetch('/api/local-data/practice-sheets', { cache: 'no-store' }),
     ])
     if (studentsRes.ok) {
       const data = (await studentsRes.json()) as { students?: unknown[] }
@@ -152,15 +152,18 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
         payload.localStorage[LESSON_VAULT_PICTURES_BACKUP_KEY] = JSON.stringify({ byStudent: data.byStudent })
       }
     }
-    if (lessonGrammarRes.ok) {
-      const data = (await lessonGrammarRes.json()) as {
-        byStudent?: Record<string, unknown[]>
-        rulesByStudent?: Record<string, unknown[]>
+    if (practiceSheetsRes.ok) {
+      const data = (await practiceSheetsRes.json()) as {
+        sheets?: unknown[]
+        resultsByStudent?: Record<string, unknown>
       }
-      if (data.byStudent && typeof data.byStudent === 'object') {
-        payload.localStorage.esl_lesson_grammar_v1 = JSON.stringify({
-          byStudent: data.byStudent,
-          rulesByStudent: data.rulesByStudent ?? {},
+      if (Array.isArray(data.sheets)) {
+        payload.localStorage.esl_practice_sheets_v1 = JSON.stringify({
+          sheets: data.sheets,
+          resultsByStudent:
+            data.resultsByStudent && typeof data.resultsByStudent === 'object'
+              ? data.resultsByStudent
+              : {},
         })
       }
     }
@@ -379,13 +382,13 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
     }
   }
 
-  const lessonGrammarRaw = payload.localStorage.esl_lesson_grammar_v1
-  if (lessonGrammarRaw) {
+  const practiceSheetsRaw = payload.localStorage.esl_practice_sheets_v1
+  if (practiceSheetsRaw) {
     try {
-      await fetch('/api/local-data/lesson-grammar', {
+      await fetch('/api/local-data/practice-sheets', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(JSON.parse(lessonGrammarRaw) as unknown),
+        body: JSON.stringify(JSON.parse(practiceSheetsRaw) as unknown),
       })
     } catch {
       /* ignore */

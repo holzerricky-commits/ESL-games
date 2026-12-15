@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
@@ -14,10 +13,8 @@ import {
   PartyPopper,
   Pencil,
   Play,
-  Puzzle,
   RotateCcw,
   Shuffle,
-  WholeWord,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -27,7 +24,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { isBookOverlayKeyboardTypingTarget } from '@/lib/books/book-overlay-keyboard-guards'
-import type { LessonGrammarItem, LessonGrammarItemPatch } from '@/lib/lesson-grammar/types'
 import type { LessonVaultGameKind } from '@/lib/lesson-vault/games'
 import {
   cardReviewStatus,
@@ -40,19 +36,11 @@ import type { LessonVaultCard, LessonVaultCardTextPatch, LessonVaultReviewStatus
 import { cn } from '@/lib/utils'
 import { useReviewDeck } from '../hooks/useReviewDeck'
 import { ConfettiBurst, REVIEW_HEADER_BTN, REVIEW_PRIMARY_BTN } from './lesson-vault-review-parts'
-import {
-  buildGrammarReviewCards,
-  GRAMMAR_RULE_CARD_ID,
-  GrammarCardGrid,
-  GrammarDeckCard,
-} from './LessonGrammarCards'
-import { GenerateGrammarButton, LessonGrammarReviewSection } from './LessonGrammarReviewSection'
 import { LessonVaultEditList } from './LessonVaultEditList'
 import { GAMES, gameTileState, LessonVaultGames } from './LessonVaultGames'
 import {
   GamesPanel,
   PANEL_SCROLL,
-  SectionHeading,
   useGamesPanelOpen,
   WordFlipCard,
   WordWall,
@@ -61,27 +49,15 @@ import {
 } from './LessonVaultStudyHub'
 import { StoryScopeChips } from './StoryScopeChips'
 
-export type ReviewSection = 'words' | 'grammar'
-
 type LessonVaultReviewStageProps = {
   lessonId: string | null
   lessonTitle: string | null
-  section: ReviewSection
-  onSectionChange: (section: ReviewSection) => void
   cards: LessonVaultCard[]
   /** Unfiltered lesson cards (All chip count). */
   lessonAllCards: LessonVaultCard[]
   storyScopes: readonly StoryScope[]
   selectedPartId: string | null
   onStoryChange: (partId: string | null) => void
-  grammarItems: LessonGrammarItem[]
-  grammarRule: string
-  grammarHints: string[]
-  onSetGrammarRule: (text: string) => void
-  onUpdateGrammarItem: (itemId: string, patch: LessonGrammarItemPatch) => boolean
-  onDeleteGrammarItem: (itemId: string) => boolean
-  onGenerateGrammar: () => void
-  generatingGrammar: boolean
   hasPreviousLesson: boolean
   hasNextLesson: boolean
   onPreviousLesson: () => void
@@ -113,16 +89,10 @@ type LessonVaultReviewStageProps = {
 
 type ActiveGame = { kind: LessonVaultGameKind; onlyIds?: readonly string[] }
 
-type GrammarTab = 'cards' | 'edit'
 type WordsTab = 'cards' | 'edit'
 
 const HEADER_BTN = REVIEW_HEADER_BTN
 const PRIMARY_BTN = REVIEW_PRIMARY_BTN
-
-const SECTION_TAB =
-  "relative inline-flex h-11 cursor-pointer items-center gap-2 px-1 text-base font-semibold text-white/50 hover:text-white/80 aria-selected:text-white after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:content-[''] aria-selected:after:bg-sky-400"
-
-const SECTION_COUNT = 'rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-white/70'
 
 const GAME_ACCENTS: readonly GameAccent[] = ['amber', 'emerald', 'violet', 'rose', 'cyan']
 
@@ -206,25 +176,15 @@ function FlashcardReviewMarks({
 }
 
 
-/** End-of-lesson review: an overview per section (cards, plus a games panel for words), full-screen cards and games. */
+/** End-of-lesson review: word cards overview, games panel, full-screen cards and games. */
 export function LessonVaultReviewStage({
   lessonId,
   lessonTitle,
-  section,
-  onSectionChange,
   cards,
   lessonAllCards,
   storyScopes,
   selectedPartId,
   onStoryChange,
-  grammarItems,
-  grammarRule,
-  grammarHints,
-  onSetGrammarRule,
-  onUpdateGrammarItem,
-  onDeleteGrammarItem,
-  onGenerateGrammar,
-  generatingGrammar,
   hasPreviousLesson,
   hasNextLesson,
   onPreviousLesson,
@@ -247,7 +207,6 @@ export function LessonVaultReviewStage({
 }: LessonVaultReviewStageProps) {
   const [game, setGame] = useState<ActiveGame | null>(null)
   const [gamesPanelOpen, toggleGamesPanel] = useGamesPanelOpen()
-  const [grammarTab, setGrammarTab] = useState<GrammarTab>(() => (grammarItems.length > 0 ? 'cards' : 'edit'))
   const [wordsTab, setWordsTab] = useState<WordsTab>('cards')
   const [showChinese, setShowChinese] = useState(readLessonVaultShowChinese)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -258,7 +217,6 @@ export function LessonVaultReviewStage({
     setGame(null)
     setStatusFilter('all')
     setWordsTab('cards')
-    setGrammarTab(grammarItems.length > 0 ? 'cards' : 'edit')
   }
 
   const moveTargets = useMemo(
@@ -279,9 +237,7 @@ export function LessonVaultReviewStage({
       ? storyScopes.find((scope) => scope.partId === selectedPartId)?.label ?? null
       : null
 
-  const grammarCards = useMemo(() => buildGrammarReviewCards(grammarRule, grammarItems), [grammarRule, grammarItems])
   const words = useReviewDeck(cards, wordsResetKey)
-  const grammar = useReviewDeck(grammarCards, lessonId, GRAMMAR_RULE_CARD_ID)
   const statusCounts = useMemo(() => {
     const counts: Record<LessonVaultReviewStatus, number> = {
       unchecked: 0,
@@ -297,23 +253,19 @@ export function LessonVaultReviewStage({
     [cards, statusFilter],
   )
 
-  const isGrammar = section === 'grammar'
-  const wordsEditing = !isGrammar && wordsTab === 'edit'
-  const gameActive = !isGrammar && !wordsEditing && game !== null && cards.length > 0
+  const wordsEditing = wordsTab === 'edit'
+  const gameActive = !wordsEditing && game !== null && cards.length > 0
   const reviewRound = recommendedReviewRound(cards)
-  const deckActive = isGrammar
-    ? grammarTab === 'cards' && grammarItems.length > 0
-    : !gameActive && !wordsEditing && cards.length > 0
-  const { mode, setMode, start, goNext, goPrevious, toggleFlipped } = isGrammar ? grammar : words
+  const deckActive = !gameActive && !wordsEditing && cards.length > 0
+  const { mode, setMode, start, goNext, goPrevious, toggleFlipped } = words
   const inFlashcards = deckActive && mode !== 'grid'
 
   useEffect(() => {
     if (homeTick < 1) return
     setGame(null)
     setWordsTab('cards')
-    if (section === 'grammar' && grammarItems.length > 0) setGrammarTab('cards')
     setMode('grid')
-    // Only when the Review strip shortcut requests home — not on section / deck identity changes.
+    // Only when the Review strip shortcut requests home — not on deck identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- homeTick is the intentional trigger
   }, [homeTick])
 
@@ -368,40 +320,6 @@ export function LessonVaultReviewStage({
     onClose,
   ])
 
-  const deckProgress = (deck: readonly { id: string }[], index: number) => (
-    <div className="flex items-center gap-1.5" aria-label={`Card ${index + 1} of ${deck.length}`}>
-      {deck.map((c, i) => (
-        <span
-          key={c.id}
-          className={cn(
-            'h-1.5 rounded-full transition-all duration-300',
-            i === index ? 'w-6 bg-sky-400' : i < index ? 'w-1.5 bg-sky-400/50' : 'w-1.5 bg-white/20',
-          )}
-        />
-      ))}
-    </div>
-  )
-
-  const deckNav = (index: number, total: number, canTurn: boolean) => (
-    <>
-      <div className="flex items-center gap-2">
-        <button type="button" className={HEADER_BTN} onClick={goPrevious} disabled={index === 0}>
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-          Back
-        </button>
-        <button type="button" className={HEADER_BTN} onClick={toggleFlipped} disabled={!canTurn}>
-          <RotateCcw className="h-4 w-4" aria-hidden />
-          Turn over
-        </button>
-        <button type="button" className={PRIMARY_BTN} onClick={goNext}>
-          {index >= total - 1 ? 'Finish' : 'Next'}
-          <ArrowRight className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-      <p className="text-xs text-white/35">Space turns the card · ← → move · Esc goes back to the overview</p>
-    </>
-  )
-
   const doneScreen = (reviewed: string) => (
     <div className="relative flex min-h-full flex-col items-center justify-center gap-4 text-center">
       <ConfettiBurst />
@@ -438,98 +356,9 @@ export function LessonVaultReviewStage({
     </div>
   )
 
-  const startRow = (hint: string, extra?: ReactNode) => (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={PRIMARY_BTN} onClick={() => start()}>
-        <Play className="h-4 w-4" aria-hidden />
-        Start flashcards
-      </button>
-      <button type="button" className={HEADER_BTN} onClick={() => start({ shuffle: true })}>
-        <Shuffle className="h-4 w-4" aria-hidden />
-        Shuffle
-      </button>
-      <p className="ml-1 text-sm text-white/45">{hint}</p>
-      {extra ? <div className="ml-auto">{extra}</div> : null}
-    </div>
-  )
-
   let body: ReactNode
   let gamesPanel: ReactNode = null
-  if (isGrammar) {
-    if (grammarTab === 'edit') {
-      body = (
-        <LessonGrammarReviewSection
-          key={lessonId ?? 'none'}
-          items={grammarItems}
-          rule={grammarRule}
-          hints={grammarHints}
-          onSetRule={onSetGrammarRule}
-          onUpdateItem={onUpdateGrammarItem}
-          onDeleteItem={onDeleteGrammarItem}
-          onGenerate={onGenerateGrammar}
-          generating={generatingGrammar}
-        />
-      )
-    } else if (grammarItems.length === 0) {
-      body = emptyState(
-        'No grammar sentences yet',
-        <div className="flex flex-col items-center gap-3">
-          <p>
-            Let AI draft sentences from the open page, or in Select mode select the word to practise and choose Save
-            to grammar.
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <GenerateGrammarButton
-              onGenerate={() => {
-                setGrammarTab('edit')
-                onGenerateGrammar()
-              }}
-              generating={generatingGrammar}
-              primary
-            />
-            <button type="button" className={HEADER_BTN} onClick={() => setGrammarTab('edit')}>
-              <Pencil className="h-4 w-4" aria-hidden />
-              Set the grammar point
-            </button>
-          </div>
-        </div>,
-      )
-    } else if (grammar.mode === 'grid') {
-      body = (
-        <div className="flex flex-col gap-6">
-          {startRow(
-            'Click a sentence to start from it · Enter starts',
-            <button type="button" className={HEADER_BTN} onClick={() => setGrammarTab('edit')}>
-              <Pencil className="h-4 w-4" aria-hidden />
-              Edit sentences
-            </button>,
-          )}
-          <section className="flex flex-col gap-3">
-            <SectionHeading title="Sentences in this lesson" count={grammarItems.length} />
-            <GrammarCardGrid cards={grammarCards} onOpen={(id) => grammar.start({ atId: id })} />
-          </section>
-        </div>
-      )
-    } else if (grammar.mode === 'deck' && grammar.current) {
-      const current = grammar.current
-      body = (
-        <div className="flex min-h-full flex-col items-center justify-center gap-5">
-          {deckProgress(grammar.deck, grammar.index)}
-          <GrammarDeckCard
-            key={current.id}
-            card={current}
-            rule={grammarRule}
-            flipped={grammar.flipped}
-            onFlip={grammar.toggleFlipped}
-          />
-          {deckNav(grammar.index, grammar.deck.length, current.kind === 'item')}
-        </div>
-      )
-    } else {
-      const reviewed = grammar.deck.filter((c) => c.kind === 'item').length
-      body = doneScreen(plural(reviewed, 'sentence', 'sentences'))
-    }
-  } else if (wordsEditing) {
+  if (wordsEditing) {
     body = (
       <LessonVaultEditList
         cards={cards}
@@ -719,15 +548,10 @@ export function LessonVaultReviewStage({
     body = doneScreen(plural(words.deck.length, 'word', 'words'))
   }
 
-  const showOverviewButton =
-    inFlashcards ||
-    gameActive ||
-    wordsEditing ||
-    (isGrammar && grammarTab === 'edit' && grammarItems.length > 0)
+  const showOverviewButton = inFlashcards || gameActive || wordsEditing
   const backToOverview = () => {
     if (gameActive) setGame(null)
     else if (wordsEditing) setWordsTab('cards')
-    else if (isGrammar && grammarTab === 'edit') setGrammarTab('cards')
     else setMode('grid')
   }
 
@@ -764,11 +588,11 @@ export function LessonVaultReviewStage({
               <ArrowLeft className="h-4 w-4" aria-hidden />
             </button>
             <h2 className="min-w-0 truncate text-sm font-medium text-white/55">
-              {gameActive ? 'Game' : isGrammar ? 'Grammar cards' : 'Flashcards'}
+              {gameActive ? 'Game' : 'Flashcards'}
               {lessonTitle ? ` · ${lessonTitle}` : ''}
             </h2>
             <div className="ml-auto flex flex-wrap items-center gap-1">
-              {!isGrammar && !gameActive ? (
+              {!gameActive ? (
                 <button
                   type="button"
                   className={cn(HEADER_BTN, 'h-9 w-9 justify-center px-0', !showChinese && 'text-white/40')}
@@ -816,7 +640,7 @@ export function LessonVaultReviewStage({
               <ChevronRight className="h-4 w-4" />
             </button>
             <div className="ml-auto flex flex-wrap items-center gap-1">
-              {!isGrammar && !wordsEditing ? (
+              {!wordsEditing ? (
                 <button
                   type="button"
                   className={cn(HEADER_BTN, 'h-9 w-9 justify-center px-0', !showChinese && 'text-white/40')}
@@ -831,12 +655,10 @@ export function LessonVaultReviewStage({
               {showOverviewButton ? (
                 <button
                   type="button"
-                  className={
-                    (isGrammar && grammarTab === 'edit') || wordsEditing ? PRIMARY_BTN : HEADER_BTN
-                  }
+                  className={wordsEditing ? PRIMARY_BTN : HEADER_BTN}
                   onClick={backToOverview}
                 >
-                  {(isGrammar && grammarTab === 'edit') || wordsEditing ? (
+                  {wordsEditing ? (
                     <>
                       <Check className="h-4 w-4" aria-hidden />
                       Done editing
@@ -859,40 +681,13 @@ export function LessonVaultReviewStage({
       </header>
 
       {!focusMode ? (
-        <>
-          <StoryScopeChips
-            scopes={storyScopes}
-            selectedPartId={selectedPartId}
-            onSelect={onStoryChange}
-            allCount={lessonAllCards.length}
-            className="mx-5 shrink-0 pb-2"
-          />
-
-          <div role="tablist" aria-label="Review section" className="mx-5 flex shrink-0 gap-6 border-b border-white/10">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isGrammar}
-              className={SECTION_TAB}
-              onClick={() => onSectionChange('words')}
-            >
-              <WholeWord className="h-4 w-4" aria-hidden />
-              Words
-              <span className={SECTION_COUNT}>{cards.length}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isGrammar}
-              className={SECTION_TAB}
-              onClick={() => onSectionChange('grammar')}
-            >
-              <Puzzle className="h-4 w-4" aria-hidden />
-              Grammar
-              <span className={SECTION_COUNT}>{grammarItems.length}</span>
-            </button>
-          </div>
-        </>
+        <StoryScopeChips
+          scopes={storyScopes}
+          selectedPartId={selectedPartId}
+          onSelect={onStoryChange}
+          allCount={lessonAllCards.length}
+          className="mx-5 shrink-0 pb-2"
+        />
       ) : null}
 
       {gamesPanel ? (

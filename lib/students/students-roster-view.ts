@@ -1,3 +1,5 @@
+import { resolveClassEntryAction } from '@/lib/students/class-schedule-lifecycle'
+import { buildPrepareLessonMapHref } from '@/lib/students/selectors'
 import type { StudentListItemView } from '@/lib/students/types'
 import type { StudentsRosterSort, StudentsRosterStatusFilter } from '@/lib/students/students-roster-prefs'
 
@@ -7,12 +9,14 @@ export function filterStudentsByRosterStatus(
 ): StudentListItemView[] {
   switch (status) {
     case 'needsSetup':
-      return students.filter((s) => !s.isOnBreak && s.needsSetup)
+      return students.filter((s) => !s.isOnBreak && !s.isFormer && s.needsSetup)
     case 'onBreak':
       return students.filter((s) => s.isOnBreak)
+    case 'former':
+      return students.filter((s) => s.isFormer)
     case 'active':
     default:
-      return students.filter((s) => !s.isOnBreak)
+      return students.filter((s) => !s.isOnBreak && !s.isFormer)
   }
 }
 
@@ -51,4 +55,23 @@ export function bookPageLabelForStudent(student: StudentListItemView): string {
 
 export function openHrefForStudent(student: StudentListItemView): string {
   return student.needsSetup ? student.finishSetupHref : student.openPlanHref
+}
+
+/** PREPARE link while the next class is inside the 20-minute Enter window and still upcoming. */
+export function prepareHrefForRosterStudent(
+  student: Pick<StudentListItemView, 'id' | 'nextClassId' | 'nextClassAt' | 'isOnBreak' | 'isFormer'>,
+  nowMs: number = Date.now(),
+): string | null {
+  if (student.isOnBreak || student.isFormer || !student.nextClassId || !student.nextClassAt) return null
+  const action = resolveClassEntryAction(
+    {
+      id: student.nextClassId,
+      status: 'planned',
+      scheduledFor: student.nextClassAt,
+      durationMin: 1,
+    },
+    nowMs,
+  )
+  if (action !== 'enter') return null
+  return buildPrepareLessonMapHref(student.id, student.nextClassId)
 }

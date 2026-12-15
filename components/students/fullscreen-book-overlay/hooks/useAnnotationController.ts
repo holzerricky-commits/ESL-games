@@ -41,6 +41,13 @@ import {
   DEFAULT_PEN_CUSTOM_HEX,
 } from '@/lib/books/student-annotation-tool-prefs'
 import { pushStripRecent } from '@/lib/books/annotation-strip-recents'
+import type { TextAnnotationCommand } from '@/lib/books/annotation-command-types'
+import {
+  textCreationPrefsFromSelectedTextCommands,
+  textCreationPrefsFromStylePatch,
+  textCreationPrefsUpdateIsEmpty,
+  type TextCreationPrefsUpdate,
+} from '@/lib/books/text-creation-prefs-from-style'
 import {
   buildStudentAnnotationToolPrefsPatch,
   patchStudentAnnotationToolPrefs,
@@ -501,6 +508,35 @@ export function useAnnotationController({
     setTextFillColor(hex)
   }, [])
 
+  const applyTextCreationPrefsUpdate = useCallback(
+    (prefs: TextCreationPrefsUpdate) => {
+      if (textCreationPrefsUpdateIsEmpty(prefs)) return
+      if (prefs.textColor != null) setTextColor(prefs.textColor)
+      if (prefs.textThicknessStep != null) setTextThicknessStep(prefs.textThicknessStep)
+      if (prefs.textFontId != null) setTextFontId(prefs.textFontId)
+      if (prefs.textFontWeight != null) setTextFontWeight(prefs.textFontWeight)
+      if (prefs.textVisualStyle != null) setTextVisualStyle(prefs.textVisualStyle)
+      if (prefs.textFillColor != null) setTextFillColor(prefs.textFillColor)
+      if (prefs.textAlign != null) setTextAlign(prefs.textAlign)
+    },
+    [setTextVisualStyle],
+  )
+
+  /** Last-used object style → next Type place (context bar + resize). */
+  const adoptTextCreationPrefsFromStyle = useCallback(
+    (partial: Partial<TextAnnotationCommand>) => {
+      applyTextCreationPrefsUpdate(textCreationPrefsFromStylePatch(partial))
+    },
+    [applyTextCreationPrefsUpdate],
+  )
+
+  const adoptTextCreationPrefsFromSelectedText = useCallback(
+    (commands: readonly TextAnnotationCommand[]) => {
+      applyTextCreationPrefsUpdate(textCreationPrefsFromSelectedTextCommands(commands))
+    },
+    [applyTextCreationPrefsUpdate],
+  )
+
   const pickStickyFillColor = useCallback((hex: string) => {
     setStickyFillColor(hex)
     pushStripRecent('sticky', hex)
@@ -937,6 +973,8 @@ export function useAnnotationController({
     setTextColor,
     pickTextColor,
     pickTextFillColor,
+    adoptTextCreationPrefsFromStyle,
+    adoptTextCreationPrefsFromSelectedText,
     shapeStrokeSwatchId,
     setShapeStrokeSwatchId,
     pickShapeStrokeSwatch,

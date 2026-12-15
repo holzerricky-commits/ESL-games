@@ -38,7 +38,13 @@ export function dateFromLocalDateKey(key: string): Date | null {
 }
 
 export function canMoveClassSessionStatus(status: string): boolean {
-  return status === 'planned' || status === 'prepared' || status === 'in_progress' || status === 'missed'
+  return (
+    status === 'planned' ||
+    status === 'prepared' ||
+    status === 'in_progress' ||
+    status === 'missed' ||
+    status === 'cancelled'
+  )
 }
 
 /** Live sessions always emphasize chips; otherwise within the pre-start window. */

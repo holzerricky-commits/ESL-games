@@ -172,7 +172,7 @@ Text is sanitized with `winAnsiSafePdfText` (curly quotes → ASCII, strip non�
 - Loads word geometry once per page via `page.getTextContent()` → `pdf-page-text-geometry.ts`.
 - Pointer drag extends selection in reading order; paints blue boxes from normalized run rects.
 - `copy` event writes selected plain text to clipboard.
-- Clicks on empty margins pass through to spread ink / marquee below.
+- Clicks on empty margins, and pointers over selectable annotations (e.g. translation chips on stamped text), pass through to the spread session layer (MOVE / marquee).
 
 Result: drag-select shows only the scan + blue highlight—no visible Helvetica on top of the picture.
 
@@ -338,7 +338,7 @@ If Select tool is on but nothing selects:
 1. **Sidecar PDF + geometry overlay** beats fighting the ink stack with native DOM text layers and pointer piercing.
 2. **Text select lives above spread ink (z-45)** so Select mode does not compete with z-40 session layer.
 3. **Same `getTextContent()` source as PDF.js** keeps boxes aligned with stamped invisible text at all zoom levels.
-4. **Pass-through on non-text hits** lets marquee and annotation select work on empty margins.
+4. **Pass-through on non-text hits and annotation hits** lets marquee / MOVE work on empty margins and on annotations that sit over stamped PDF text (pointer hole via `shouldYieldPdfTextSelectPointer`).
 5. **Word-level Tesseract + Helvetica is good enough for Phase 1** but will not match picture-book typography until Phase 2 placement work lands.
 6. **Serialized OCR/writes** prevent corrupt sidecar PDFs from concurrent page stamps on a single Node process.
 

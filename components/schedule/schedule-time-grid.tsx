@@ -10,6 +10,7 @@ import {
   durationToHeightPx,
   formatDayColumnHeader,
   gridHeightPx,
+  hourAxisLabelsForRange,
   hourLabelsForRange,
   isScheduleGridSlotOccupied,
   minuteToTopPx,
@@ -23,11 +24,16 @@ import {
   ScheduleEventBlock,
   ScheduleEventGhost,
 } from '@/components/schedule/schedule-event-block'
+import { OutsideTeachingAvailabilityDialog } from '@/components/schedule/outside-teaching-availability-dialog'
 import {
   canDragScheduleEvent,
   useScheduleEventDrag,
   type OneOffScheduleReschedule,
 } from '@/components/schedule/use-schedule-event-drag'
+import {
+  isTeachingAvailabilityOverrideError,
+  type TeachingAvailabilityBlockReason,
+} from '@/lib/schedule/teaching-availability'
 import { formatClassSessionAriaLabel, formatDayColumnAriaLabel } from '@/lib/schedule/schedule-a11y-labels'
 import {
   keyboardMoveChanged,
@@ -35,8 +41,11 @@ import {
   type KeyboardMoveState,
 } from '@/lib/schedule/schedule-keyboard-move'
 import { fmtScheduleMinute } from '@/lib/schedule/schedule-time-labels'
+import { formatStudentZoneForDeviceMinute } from '@/lib/schedule/zoned-time'
+import { DEFAULT_SCHEDULE_RAIL_TIME_ZONE } from '@/lib/schedule/schedule-rail-zone-pref'
+import { sessionMatchesStatusFilter, type ScheduleStatusFilterKey } from '@/lib/schedule/schedule-status-filter'
 import {
-  updateOneOffClassSession,
+  moveClassOccurrence,
   validateSingleOccurrenceReschedule,
 } from '@/lib/students/selectors'
 import { normalizeClassDurationMinutes } from '@/lib/schedule/class-duration'
@@ -52,8 +61,11 @@ interface ScheduleTimeGridProps {
   onPendingRecurringChange: (change: import('@/lib/schedule/recurring-change-types').PendingRecurringScheduleChange) => void
   onAnnounce?: (message: string) => void
   highlightStudentId?: string | null
+  statusFilters?: ReadonlySet<ScheduleStatusFilterKey>
   focusedDay?: Date | null
   onClearFocusedDay?: () => void
+  /** Secondary timezone shown under local hour labels on the time rail. */
+  railTimeZone?: string
 }
 
 function sessionDurationMinutes(durationMin: number): number {
@@ -61,11 +73,7 @@ function sessionDurationMinutes(durationMin: number): number {
 }
 
 function canKeyboardMoveEvent(layout: ScheduleEventBlockLayout): boolean {
-  if (layout.row.session.status === 'in_progress') return false
-  if (layout.row.session.status === 'completed' || layout.row.session.status === 'cancelled') {
-    return false
-  }
-  return true
+  return canDragScheduleEvent(layout)
 }
 
 function originForLayout(layout: ScheduleEventBlockLayout): {
@@ -93,36 +101,67 @@ export function ScheduleTimeGrid({
   onPendingRecurringChange,
   onAnnounce,
   highlightStudentId,
+  statusFilters,
   focusedDay = null,
   onClearFocusedDay,
+  railTimeZone = DEFAULT_SCHEDULE_RAIL_TIME_ZONE,
 }: ScheduleTimeGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
   const heightPx = gridHeightPx(config, PX_PER_MINUTE)
-  const hourLabels = hourLabelsForRange(config.startMinute, config.endMinute)
+  const hourLineMarks = hourLabelsForRange(config.startMinute, config.endMinute)
+  const hourAxisLabels = hourAxisLabelsForRange(config.startMinute, config.endMinute)
   const nowTop = nowLineTopPx(config, PX_PER_MINUTE)
   const todayIndex = weekDays.findIndex((day) => formatDayColumnHeader(day).isToday)
+  const zoneRefDay = useMemo(() => {
+    const today = weekDays.find((day) => formatDayColumnHeader(day).isToday)
+    return today ?? weekDays[0] ?? new Date()
+  }, [weekDays])
+  /** Fixed gutter — China labels nest under local time without shifting columns. */
+  const timeGutterWidth = '3.5rem'
   const [keyboardMove, setKeyboardMove] = useState<KeyboardMoveState | null>(null)
   const [emptyHover, setEmptyHover] = useState<{ dayIndex: number; startMinute: number } | null>(
     null,
   )
+  const [overridePrompt, setOverridePrompt] = useState<{
+    message: string
+    blockReason?: TeachingAvailabilityBlockReason
+    change: OneOffScheduleReschedule
+  } | null>(null)
 
-  const handleOneOffReschedule = useCallback(
-    (change: OneOffScheduleReschedule) => {
-      const result = updateOneOffClassSession(
+  const applyOneOffReschedule = useCallback(
+    (change: OneOffScheduleReschedule, allowOutsideTeachingAvailability = false) => {
+      const result = moveClassOccurrence(
         change.studentId,
         change.sessionId,
         change.targetDate,
         change.startMinute,
         change.durationMinutes,
+        { allowOutsideTeachingAvailability },
       )
       if (!result.ok) {
+        if (!allowOutsideTeachingAvailability && isTeachingAvailabilityOverrideError(result)) {
+          setOverridePrompt({
+            message: result.error,
+            blockReason: result.blockReason,
+            change,
+          })
+          return
+        }
         toast.error(result.error)
         onAnnounce?.(result.error)
         return
       }
+      setOverridePrompt(null)
       onAnnounce?.(`${change.studentName} moved.`)
     },
     [onAnnounce],
+  )
+
+  const handleOneOffReschedule = useCallback(
+    (change: OneOffScheduleReschedule) => {
+      applyOneOffReschedule(change, false)
+    },
+    [applyOneOffReschedule],
   )
 
   const {
@@ -185,13 +224,14 @@ export function ScheduleTimeGrid({
     if (!block) return true
     const targetDate = weekDays[keyboardMove.dayIndex]
     if (!targetDate) return false
-    return validateSingleOccurrenceReschedule(
+    const validated = validateSingleOccurrenceReschedule(
       block.row.studentId,
       block.row.session.id,
       targetDate,
       keyboardMove.startMinute,
       keyboardMove.durationMinutes,
-    ).ok
+    )
+    return validated.ok || validated.canOverride === true
   }, [keyboardMove, blockBySessionId, weekDays])
 
   function isWorkingDay(date: Date): boolean {
@@ -202,13 +242,6 @@ export function ScheduleTimeGrid({
     if (shouldSuppressClick()) return
     if (isDragging) return
     if ((event.target as HTMLElement).closest('[data-schedule-event-block]')) return
-    if (!isWorkingDay(date)) {
-      toast.message('Unavailable that day')
-      onAnnounce?.(
-        `${date.toLocaleDateString('en-US', { weekday: 'long' })} is unavailable. Open Working hours to change days.`,
-      )
-      return
-    }
     const column = event.currentTarget
     const rect = column.getBoundingClientRect()
     const offsetY = event.clientY - rect.top
@@ -227,10 +260,6 @@ export function ScheduleTimeGrid({
 
   function handleColumnMouseMove(dayIndex: number, date: Date, event: React.MouseEvent<HTMLDivElement>) {
     if (isDragging) return
-    if (!isWorkingDay(date)) {
-      setEmptyHover(null)
-      return
-    }
     if ((event.target as HTMLElement).closest('[data-schedule-event-block]')) {
       setEmptyHover(null)
       return
@@ -256,13 +285,6 @@ export function ScheduleTimeGrid({
   function handleColumnKeyDown(date: Date, event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
-    if (!isWorkingDay(date)) {
-      toast.message('Unavailable that day')
-      onAnnounce?.(
-        `${date.toLocaleDateString('en-US', { weekday: 'long' })} is unavailable. Open Working hours to change days.`,
-      )
-      return
-    }
     const dayIndex = weekDays.findIndex((day) => isSameLocalDay(day, date))
     if (
       dayIndex >= 0 &&
@@ -294,7 +316,7 @@ export function ScheduleTimeGrid({
       move.startMinute,
       move.durationMinutes,
     )
-    if (!validated.ok) {
+    if (!validated.ok && validated.canOverride !== true) {
       toast.error(validated.error)
       onAnnounce?.(validated.error)
       return
@@ -313,24 +335,21 @@ export function ScheduleTimeGrid({
         dayOfWeek: targetDate.getDay(),
       })
       setKeyboardMove(null)
-      onAnnounce?.('Choose whether to update only this class or every week.')
       return
     }
 
-    const result = updateOneOffClassSession(
-      row.studentId,
-      row.session.id,
-      targetDate,
-      move.startMinute,
-      move.durationMinutes,
+    applyOneOffReschedule(
+      {
+        studentId: row.studentId,
+        studentName: row.studentName,
+        sessionId: row.session.id,
+        targetDate,
+        startMinute: move.startMinute,
+        durationMinutes: move.durationMinutes,
+      },
+      false,
     )
-    if (!result.ok) {
-      toast.error(result.error)
-      onAnnounce?.(result.error)
-      return
-    }
     setKeyboardMove(null)
-    onAnnounce?.('Class updated.')
   }
 
   function handleEventKeyDown(
@@ -398,7 +417,7 @@ export function ScheduleTimeGrid({
           next.durationMinutes,
         )
         onAnnounce?.(
-          validated.ok
+          validated.ok || validated.canOverride
             ? `${row.studentName} moved to ${targetDate.toLocaleDateString('en-US', { weekday: 'long' })} at ${fmtScheduleMinute(next.startMinute)}. Press Enter to save.`
             : validated.error,
         )
@@ -427,11 +446,12 @@ export function ScheduleTimeGrid({
   }
 
   return (
-    <div className="overflow-x-auto" aria-label="Weekly schedule">
+    <>
+    <div className="overflow-x-auto overflow-y-clip" aria-label="Weekly schedule">
       <div className="min-w-[760px]">
         <div
           className="grid border-b border-[var(--chrome-frost-border)]"
-          style={{ gridTemplateColumns: '4rem repeat(7, 1fr)' }}
+          style={{ gridTemplateColumns: `${timeGutterWidth} repeat(7, 1fr)` }}
         >
           <div className="border-r border-[var(--chrome-frost-border)]" aria-hidden />
           {weekDays.map((day) => {
@@ -467,23 +487,48 @@ export function ScheduleTimeGrid({
           })}
         </div>
 
-        <div ref={gridRef} className="relative flex" style={{ minHeight: Math.max(heightPx, 480) }}>
-          <div className="relative w-16 shrink-0 border-r border-[var(--chrome-frost-border)]" aria-hidden>
-            {hourLabels.map(({ minute, label }) => (
-              <div
-                key={minute}
-                className="absolute right-2.5 -translate-y-1/2 text-[11px] font-medium tabular-nums tracking-tight text-muted-foreground/80"
-                style={{ top: (minute - config.startMinute) * PX_PER_MINUTE }}
-              >
-                {label}
-              </div>
-            ))}
+        <div
+          ref={gridRef}
+          className="relative flex border-b border-[var(--chrome-frost-border)]"
+          style={{ height: heightPx }}
+        >
+          <div
+            className="relative shrink-0 border-r border-[var(--chrome-frost-border)]"
+            style={{ width: timeGutterWidth }}
+            aria-hidden
+          >
+            {hourAxisLabels.map(({ minute, label }) => {
+              const secondaryLabel = formatStudentZoneForDeviceMinute(
+                minute,
+                zoneRefDay,
+                railTimeZone,
+              )
+              const isEnd = minute === config.endMinute
+              return (
+                <div
+                  key={minute}
+                  className={cn(
+                    'absolute right-2 text-right tabular-nums tracking-tight',
+                    isEnd ? '-translate-y-full' : '-translate-y-1/2',
+                  )}
+                  style={{ top: (minute - config.startMinute) * PX_PER_MINUTE }}
+                >
+                  <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+                  <div className="text-[10px] font-medium text-muted-foreground/65">
+                    {secondaryLabel}
+                  </div>
+                </div>
+              )
+            })}
           </div>
 
           <div
             ref={columnsAreaRef}
-            className="relative grid flex-1"
-            style={{ gridTemplateColumns: 'repeat(7, 1fr)', height: heightPx }}
+            className="relative grid min-w-0 flex-1"
+            style={{
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+              height: heightPx,
+            }}
             role="grid"
             aria-label="Class times by day"
           >
@@ -517,7 +562,7 @@ export function ScheduleTimeGrid({
                 onKeyDown={(e) => handleColumnKeyDown(day, e)}
               >
                 {working
-                  ? hourLabels.map(({ minute }) => (
+                  ? hourLineMarks.map(({ minute }) => (
                       <div
                         key={`line-${minute}`}
                         className="pointer-events-none absolute inset-x-0 border-t border-[var(--chrome-frost-border)]"
@@ -526,25 +571,27 @@ export function ScheduleTimeGrid({
                     ))
                   : null}
                 {working
-                  ? hourLabels.map(({ minute }) => (
-                      <div
-                        key={`half-${minute}`}
-                        className="pointer-events-none absolute inset-x-0 border-t border-[color-mix(in_srgb,var(--foreground)_4%,transparent)]"
-                        style={{ top: (minute - config.startMinute + 30) * PX_PER_MINUTE }}
-                      />
-                    ))
+                  ? hourLineMarks.map(({ minute }) =>
+                      minute + 30 < config.endMinute ? (
+                        <div
+                          key={`half-${minute}`}
+                          className="pointer-events-none absolute inset-x-0 border-t border-[color-mix(in_srgb,var(--foreground)_4%,transparent)]"
+                          style={{ top: (minute - config.startMinute + 30) * PX_PER_MINUTE }}
+                        />
+                      ) : null,
+                    )
                   : null}
 
                 {emptyHover && emptyHover.dayIndex === dayIndex && !isDragging ? (
                   <div
-                    className="pointer-events-none absolute inset-x-1 z-[1] flex items-start rounded-xl bg-[var(--chrome-pill-active)] px-2 py-1"
+                    className="pointer-events-none absolute inset-x-1 z-[1] flex items-start rounded-md border border-dashed border-[var(--brand-blue)]/35 bg-[color-mix(in_srgb,var(--brand-blue)_8%,transparent)] px-2 py-1"
                     style={{
                       top: minuteToTopPx(emptyHover.startMinute, config.startMinute, PX_PER_MINUTE),
                       height: SNAP_MINUTES * PX_PER_MINUTE,
                     }}
                     aria-hidden
                   >
-                    <span className="truncate text-[11px] font-medium tracking-tight text-[var(--chrome-pill-active-fg)]">
+                    <span className="truncate text-[11px] font-medium tracking-tight text-[var(--brand-blue)]">
                       {fmtScheduleMinute(emptyHover.startMinute)}
                     </span>
                   </div>
@@ -587,7 +634,10 @@ export function ScheduleTimeGrid({
                         ariaLabel={formatClassSessionAriaLabel(block.row)}
                         onClick={handleEventClick}
                         dimmed={
-                          highlightStudentId != null && block.row.studentId !== highlightStudentId
+                          (highlightStudentId != null &&
+                            block.row.studentId !== highlightStudentId) ||
+                          (statusFilters != null &&
+                            !sessionMatchesStatusFilter(block.row.session.status, statusFilters))
                         }
                         highlighted={
                           highlightStudentId != null && block.row.studentId === highlightStudentId
@@ -624,5 +674,20 @@ export function ScheduleTimeGrid({
         </div>
       </div>
     </div>
+
+    <OutsideTeachingAvailabilityDialog
+      open={Boolean(overridePrompt)}
+      onOpenChange={(next) => {
+        if (!next) setOverridePrompt(null)
+      }}
+      message={overridePrompt?.message ?? ''}
+      blockReason={overridePrompt?.blockReason}
+      confirmLabel="Move anyway"
+      onConfirm={() => {
+        if (!overridePrompt) return
+        applyOneOffReschedule(overridePrompt.change, true)
+      }}
+    />
+    </>
   )
 }

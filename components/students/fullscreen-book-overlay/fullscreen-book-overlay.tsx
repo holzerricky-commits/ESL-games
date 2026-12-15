@@ -15,6 +15,7 @@ export function FullscreenBookOverlay(props: FullscreenBookOverlayProps) {
     <FullscreenBookOverlayView
       vm={vm}
       onClose={props.onClose}
+      onOpenOpening={props.onOpenOpening}
       topChrome={props.topChrome}
       deskRail={props.deskRail}
       deskRailOpen={props.deskRailOpen}
@@ -23,7 +24,9 @@ export function FullscreenBookOverlay(props: FullscreenBookOverlayProps) {
       focusPdfPage={props.focusPdfPage}
       prepReadingCheckPins={props.prepReadingCheckPins}
       onSpreadChange={props.onSpreadChange}
+      onReadingPlaceChange={props.onReadingPlaceChange}
       preferOpenExercises={props.preferOpenExercises}
+      preferExtraPractice={props.preferExtraPractice}
       onSwitchTeachingBook={props.onSwitchTeachingBook}
     />
   )

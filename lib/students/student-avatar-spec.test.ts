@@ -4,6 +4,7 @@ import {
   STUDENT_AVATAR_BACKGROUND_COLORS,
   buildStudentAvatarDiceBearSpec,
   buildStudentAvatarDiceBearUrl,
+  buildStudentAvatarLibraryGrid,
   studentAvatarPublicPath,
 } from '@/lib/students/student-avatar-spec'
 
@@ -39,5 +40,38 @@ describe('student-avatar-spec', () => {
 
   it('studentAvatarPublicPath follows on-disk convention', () => {
     expect(studentAvatarPublicPath('stu_abc')).toBe('/student-avatars/stu_abc.png')
+  })
+
+  it('buildStudentAvatarLibraryGrid returns unique faces for a style', () => {
+    const defaultSpec = buildStudentAvatarDiceBearSpec('stu_grid', 'Ella')
+    const grid = buildStudentAvatarLibraryGrid({
+      studentId: 'stu_grid',
+      name: 'Ella',
+      style: defaultSpec.style,
+      count: 12,
+    })
+    expect(grid).toHaveLength(12)
+    expect(grid[0]).toEqual(defaultSpec)
+    const keys = new Set(grid.map((s) => `${s.style}|${s.seed}|${s.backgroundColor}`))
+    expect(keys.size).toBe(12)
+  })
+
+  it('buildStudentAvatarLibraryGrid shuffleKey changes alternate faces', () => {
+    const style = STUDENT_AVATAR_DICEBEAR_STYLES[0]!
+    const a = buildStudentAvatarLibraryGrid({
+      studentId: 'stu_grid',
+      name: 'Ella',
+      style,
+      count: 8,
+      shuffleKey: 0,
+    })
+    const b = buildStudentAvatarLibraryGrid({
+      studentId: 'stu_grid',
+      name: 'Ella',
+      style,
+      count: 8,
+      shuffleKey: 1,
+    })
+    expect(a.map((s) => s.seed).join('|')).not.toEqual(b.map((s) => s.seed).join('|'))
   })
 })

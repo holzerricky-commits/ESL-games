@@ -29,6 +29,7 @@ import { BookSpreadMarkerSpreadOverlay } from '@/components/students/book-spread
 import { BookSpreadSessionLayer } from '@/components/students/book-spread-session-layer'
 import type { AnnotationLineDashStyle, ShapeFillMode } from '@/lib/books/annotation-command-types'
 import type { AnnotationCommand } from '@/lib/books/annotation-command-types'
+import { hitTestAnnotationIndex } from '@/lib/books/annotation-select'
 import {
   patchSelectedInkStrokeCommands,
   patchSelectedShapeCommands,
@@ -37,6 +38,7 @@ import {
   type InkStrokeSelectionPatch,
   type ShapeSelectionPatch,
 } from '@/lib/books/patch-selected-commands'
+import { clientToSpreadNorm } from '@/lib/books/spread-canvas-coords'
 import { Button } from '@/components/ui/button'
 import type { BookReaderDocumentReadyMeta } from '@/components/students/fullscreen-book-overlay/types'
 import { useReaderPrefetchCacheRevision } from '@/components/students/fullscreen-book-overlay/hooks/useReaderPrefetchCacheRevision'
@@ -62,7 +64,11 @@ import {
   type ReadingCheckLivePin,
   type ReadingCheckLivePinMove,
 } from '@/components/students/fullscreen-book-overlay/sections/ReadingCheckHotspotPlacementLayer'
-import { InteractiveVocabHighlightLayer } from '@/components/students/fullscreen-book-overlay/sections/InteractiveVocabHighlightLayer'
+import {
+  InteractiveVocabHighlightLayer,
+  type InteractiveVocabCalloutModel,
+  type InteractiveVocabHitPayload,
+} from '@/components/students/fullscreen-book-overlay/sections/InteractiveVocabHighlightLayer'
 import {
   BookPdfTextSelectLayer,
   type BookTextVaultSaveInput,
@@ -111,9 +117,8 @@ type PdfSwapHoldVisual = {
 import { createSpreadSessionStore } from '@/lib/books/spread-session-store'
 import type { SpreadSessionDocument } from '@/lib/books/spread-session-types'
 import {
-  hydrateSpreadSessionFromOwnerPages,
   mapCommandPageToSpread,
-  mergeSpreadSessionPageOwnedFromOwnerPages,
+  mergeSpreadSessionKeepingRicherInk,
 } from '@/lib/books/spread-session-commit'
 import { nextCalloutIndex } from '@/components/students/book-page-annotation-layer/helpers'
 import { getAnnotationsForPage } from '@/lib/books/annotation-storage'
@@ -122,7 +127,7 @@ import { INK_SESSION_AUTOSAVE_MS } from '@/lib/books/ink-session-persist-config'
 import { flushSpreadSessionDocumentToPageStorage } from '@/lib/books/spread-session-persist'
 import { invalidateSpreadSessionRootCache } from '@/lib/books/spread-session-storage'
 import { useBookAnnotationsStorageReady } from '@/lib/local-data/use-book-annotations-storage-ready'
-import type { SpreadInkLayout } from '@/lib/books/spread-stroke-split'
+import { spreadInkLayoutIsMeasured, type SpreadInkLayout } from '@/lib/books/spread-stroke-split'
 import { useSpreadSessionPersistGuards } from '@/components/students/fullscreen-book-overlay/hooks/useSpreadSessionPersistGuards'
 import type { SpreadSessionDomConfig } from '@/components/students/fullscreen-book-overlay/hooks/useSpreadSessionDomInteraction'
 import type {
@@ -293,6 +298,13 @@ interface BookCanvasStageProps {
   textVisualStyle?: 'plain' | 'filled'
   textAlign?: import('@/lib/books/annotation-command-types').TextAnnotationAlign
   textFillColor?: string
+  /** Context-bar / resize style → next Type place defaults. */
+  onAdoptTextCreationPrefsFromStyle?: (
+    partial: Partial<import('@/lib/books/annotation-command-types').TextAnnotationCommand>,
+  ) => void
+  onAdoptTextCreationPrefsFromSelectedText?: (
+    commands: readonly import('@/lib/books/annotation-command-types').TextAnnotationCommand[],
+  ) => void
   stickyFontSizeNorm: number
   annotationTargetPage: number
   setAnnotationTargetPage: (page: number) => void
@@ -353,9 +365,13 @@ interface BookCanvasStageProps {
   /** Interactive vocab headwords to soft-highlight on the PDF text layer. */
   interactiveVocabWords?: readonly InteractiveVocabMatchWord[]
   interactiveVocabHighlightsEnabled?: boolean
-  onInteractiveVocabHit?: (wordId: string) => void
+  onInteractiveVocabHit?: (hit: InteractiveVocabHitPayload) => void
   /** Pre-computed tap spots from saved vocab (pdfPage + normalized box). */
   interactiveVocabTapSpots?: readonly { wordId: string; word: string; pdfPage: number; x: number; y: number; w: number; h: number }[]
+  interactiveVocabCallout?: InteractiveVocabCalloutModel | null
+  onInteractiveVocabCalloutDismiss?: () => void
+  onInteractiveVocabCalloutSpeak?: () => void
+  onInteractiveVocabCalloutOpenCard?: () => void
   exerciseBoxDrawActive?: boolean
   exerciseTasks?: readonly BookExerciseTask[]
   selectedExerciseTaskId?: string | null
@@ -418,8 +434,6 @@ interface BookCanvasStageProps {
   onBookTextSpreadCapabilityChange?: (state: { hasSelectable: boolean; pending: boolean }) => void
   /** Shows Save to vault on page text selections when set. */
   onSaveTextToVault?: (input: BookTextVaultSaveInput) => void
-  /** Shows Save to grammar on page text selections when set. */
-  onSaveTextToGrammar?: (input: BookTextVaultSaveInput) => void
   /** Word of the vault card waiting for a box cut from the page; null when not cutting. */
   vaultCutWord?: string | null
   onVaultCutCancel?: () => void
@@ -528,6 +542,8 @@ export function BookCanvasStage({
   textVisualStyle = 'plain',
   textAlign = 'left',
   textFillColor = DEFAULT_TEXT_FILL_COLOR,
+  onAdoptTextCreationPrefsFromStyle,
+  onAdoptTextCreationPrefsFromSelectedText,
   stickyFontSizeNorm,
   annotationTargetPage,
   setAnnotationTargetPage,
@@ -587,6 +603,10 @@ export function BookCanvasStage({
   interactiveVocabHighlightsEnabled = false,
   onInteractiveVocabHit,
   interactiveVocabTapSpots,
+  interactiveVocabCallout = null,
+  onInteractiveVocabCalloutDismiss,
+  onInteractiveVocabCalloutSpeak,
+  onInteractiveVocabCalloutOpenCard,
   exerciseBoxDrawActive = false,
   exerciseTasks = [],
   selectedExerciseTaskId = null,
@@ -632,7 +652,6 @@ export function BookCanvasStage({
   onWhiteboardOverlayCaps,
   onBookTextSpreadCapabilityChange,
   onSaveTextToVault,
-  onSaveTextToGrammar,
   vaultCutWord = null,
   onVaultCutCancel,
   onVaultCutConfirm,
@@ -1207,6 +1226,8 @@ export function BookCanvasStage({
         stickyFontSizeNorm={stickyFontSizeNorm}
         defaultStickyWNorm={0.22}
         defaultStickyHNorm={0.11}
+        onAdoptTextCreationPrefsFromStyle={onAdoptTextCreationPrefsFromStyle}
+        onAdoptTextCreationPrefsFromSelectedText={onAdoptTextCreationPrefsFromSelectedText}
         onEyedropperPick={(clientX, clientY) =>
           onEyedropperPick?.(WHITEBOARD_EYEDROPER_PAGE, clientX, clientY)
         }
@@ -1292,6 +1313,8 @@ export function BookCanvasStage({
     dy: number
   } | null>(null)
   const spreadSessionKeyRef = useRef<{ leftPage: number; rightPage: number } | null>(null)
+  /** True after page backups have been merged through a measured layout. */
+  const spreadOwnerPagesMergedRef = useRef(false)
   const spreadSelectionMoveClampRef = useRef({ widthPx: 0, heightPx: 0 })
   spreadSelectionMoveClampRef.current = {
     widthPx: spreadOverlayWidthPx,
@@ -1475,6 +1498,7 @@ export function BookCanvasStage({
     }
 
     invalidateSpreadSessionRootCache()
+    spreadOwnerPagesMergedRef.current = false
     const resolvedRightPage = spreadRightPage ?? pageNumber
 
     const store = createSpreadSessionStore(
@@ -1509,19 +1533,19 @@ export function BookCanvasStage({
             'pdf',
           )
         : []
-    const initialCommands = store.getState().doc.commands
-    let commands =
-      initialCommands.length === 0
-        ? hydrateSpreadSessionFromOwnerPages(leftStored, rightStored, layout)
-        : mergeSpreadSessionPageOwnedFromOwnerPages(
-            initialCommands,
-            leftStored,
-            rightStored,
-            layout,
-          )
+    const loaded = store.getState().doc
+    const commands = mergeSpreadSessionKeepingRicherInk(
+      loaded.commands,
+      leftStored,
+      rightStored,
+      layout,
+      loaded.meta.revision,
+    )
     store.syncCommands(commands)
-    store.markClean()
+    // Write the merge first. markClean makes checkpointNow a no-op.
     store.checkpointNow()
+    store.markClean()
+    if (spreadInkLayoutIsMeasured(layout)) spreadOwnerPagesMergedRef.current = true
     const initialState = store.getState()
     if (inkSessionReactBoundaryEnabled) {
       spreadSessionDocRef.current = initialState.doc
@@ -1571,8 +1595,9 @@ export function BookCanvasStage({
       const pages = spreadSessionKeyRef.current
       if (doc && pages) {
         store.checkpointNow()
+        const checkpointed = store.getState().doc
         flushSpreadSessionDocumentToPageStorage({
-          doc,
+          doc: checkpointed,
           key: pages,
           layout: spreadInkLayoutRef.current,
           studentId,
@@ -1598,6 +1623,50 @@ export function BookCanvasStage({
     selectedUnitId,
     spreadRightPage,
     spreadSessionActive,
+    spreadSessionStoreRef,
+    studentId,
+  ])
+
+  /**
+   * The store effect can open before the spread is measured. Merge page backups
+   * once the width is real so a 0×0 layout cannot collapse marks onto the origin.
+   */
+  useEffect(() => {
+    if (spreadOwnerPagesMergedRef.current) return
+    if (!spreadSessionReady || !annotationsStorageReady || !selectedBookId || !selectedUnitId) return
+    const layout = spreadInkLayoutRef.current
+    if (!spreadInkLayoutIsMeasured(layout)) return
+    const store = spreadSessionStoreRef.current
+    if (!store) return
+    const loaded = store.getState().doc
+    const leftStored = getAnnotationsForPage(studentId, selectedBookId, selectedUnitId, pageNumber, 'pdf')
+    const rightStored =
+      spreadRightPage != null
+        ? getAnnotationsForPage(studentId, selectedBookId, selectedUnitId, spreadRightPage, 'pdf')
+        : []
+    const commands = mergeSpreadSessionKeepingRicherInk(
+      loaded.commands,
+      leftStored,
+      rightStored,
+      layout,
+      loaded.meta.revision,
+    )
+    store.syncCommands(commands)
+    store.checkpointNow()
+    store.markClean()
+    spreadOwnerPagesMergedRef.current = true
+    const next = store.getState().doc
+    spreadSessionDocRef.current = next
+    setSpreadSessionRevision(next.meta.revision)
+  }, [
+    annotationsStorageReady,
+    pageNumber,
+    selectedBookId,
+    selectedUnitId,
+    spreadOverlayWidthPx,
+    spreadPageWidth,
+    spreadRightPage,
+    spreadSessionReady,
     spreadSessionStoreRef,
     studentId,
   ])
@@ -1815,6 +1884,30 @@ export function BookCanvasStage({
     spreadSessionStoreRef,
   ])
 
+  const spreadSessionCommandsForHitRef = useRef(spreadSessionCommandsSnapshot)
+  spreadSessionCommandsForHitRef.current = spreadSessionCommandsSnapshot
+
+  /** Punch PDF text-select (z-45) when MOVE would hit an annotation under the pointer. */
+  const isAnnotationAtClientPoint = useCallback(
+    (clientX: number, clientY: number): boolean => {
+      const spreadEl = spreadGridRef.current
+      if (!spreadEl || !(spreadOverlayWidthPx > 0) || !(spreadOverlayHeightPx > 0)) return false
+      const commands = spreadSessionCommandsForHitRef.current
+      if (commands.length === 0) return false
+      const [nx, ny] = clientToSpreadNorm(spreadEl.getBoundingClientRect(), clientX, clientY)
+      return (
+        hitTestAnnotationIndex(
+          commands as AnnotationCommand[],
+          nx,
+          ny,
+          spreadOverlayWidthPx,
+          spreadOverlayHeightPx,
+        ) != null
+      )
+    },
+    [spreadGridRef, spreadOverlayHeightPx, spreadOverlayWidthPx],
+  )
+
   const spreadSessionPaintCommandIds = useMemo(
     () => spreadSessionCommandsSnapshot.map((c) => c.id),
     [spreadSessionCommandsSnapshot],
@@ -1879,12 +1972,16 @@ export function BookCanvasStage({
     }
   }, [])
 
-  const patchSpreadSessionTextSelected = useCallback((partial: Partial<TextAnnotationCommand>) => {
-    const store = spreadSessionStoreRef.current
-    if (!store) return
-    const ids = store.getState().selectedIds
-    store.patchCommands((cmds) => patchSelectedTextCommands(cmds, ids, partial))
-  }, [])
+  const patchSpreadSessionTextSelected = useCallback(
+    (partial: Partial<TextAnnotationCommand>) => {
+      const store = spreadSessionStoreRef.current
+      if (!store) return
+      const ids = store.getState().selectedIds
+      store.patchCommands((cmds) => patchSelectedTextCommands(cmds, ids, partial))
+      onAdoptTextCreationPrefsFromStyle?.(partial)
+    },
+    [onAdoptTextCreationPrefsFromStyle],
+  )
 
   const patchSpreadSessionStickySelected = useCallback((partial: Partial<StickyAnnotationCommand>) => {
     const store = spreadSessionStoreRef.current
@@ -1952,10 +2049,21 @@ export function BookCanvasStage({
     spreadSessionStoreRef.current?.moveSelectedBy(dx, dy)
   }, [spreadSessionModeEnabled])
 
+  // Keep text/sticky DOM config while LESSON BOARD is open so chips stay painted on the
+  // uncovered book. Interaction (`enabled`) stays off; ink delegation still stops for the board.
   const spreadDomConfig = useMemo((): SpreadSessionDomConfig | null => {
-    if (!spreadInkDelegated || !spreadSessionLive) return null
+    if (
+      !spreadSessionModeEnabled ||
+      !annotationsStorageReady ||
+      exportCaptureLayoutActive ||
+      !spreadSessionLive ||
+      selectedBookId == null ||
+      selectedUnitId == null
+    ) {
+      return null
+    }
     return {
-      enabled: true,
+      enabled: !whiteboardActive,
       mode: annotationMode,
       stickerKind,
       writableStickerVariant,
@@ -1993,12 +2101,16 @@ export function BookCanvasStage({
       onToolUseOnSpread: onAnnotationToolUseOnSpread,
     }
   }, [
+    annotationsStorageReady,
     arrangeSpreadSessionSelected,
     distributeSpreadSessionVertical,
     annotationMode,
+    exportCaptureLayoutActive,
     onEnterSelectMode,
     moveSpreadSessionSelected,
     onAnnotationToolUseOnSpread,
+    selectedBookId,
+    selectedUnitId,
     stickerKind,
     writableStickerVariant,
     appendSpreadSessionCommand,
@@ -2011,10 +2123,10 @@ export function BookCanvasStage({
     patchSpreadSessionStickySelected,
     patchSpreadSessionTextSelected,
     setSpreadSessionSelected,
-    spreadInkDelegated,
     spreadOverlayHeightPx,
     spreadOverlayWidthPx,
     spreadSessionLive,
+    spreadSessionModeEnabled,
     spreadSessionSelectedIds,
     stickyFillColor,
     toggleSpreadSessionGroupSelected,
@@ -2045,8 +2157,20 @@ export function BookCanvasStage({
           spreadOverlayHeightPx,
         ),
       )
+      if (onAdoptTextCreationPrefsFromSelectedText) {
+        const texts = store
+          .getState()
+          .commands.filter(
+            (c): c is TextAnnotationCommand => c.kind === 'text' && ids.has(c.id),
+          )
+        onAdoptTextCreationPrefsFromSelectedText(texts)
+      }
     },
-    [spreadOverlayWidthPx, spreadOverlayHeightPx],
+    [
+      spreadOverlayWidthPx,
+      spreadOverlayHeightPx,
+      onAdoptTextCreationPrefsFromSelectedText,
+    ],
   )
 
   const rotateSpreadSessionSelected = useCallback(
@@ -2298,8 +2422,8 @@ export function BookCanvasStage({
         rightPageHasSelectableText={rightPageHasSelectableText}
         leftPageCaptureRef={leftPageCaptureRef}
         rightPageCaptureRef={rightPageCaptureRef}
+        isAnnotationAtClientPoint={isAnnotationAtClientPoint}
         onSaveToVault={onSaveTextToVault}
-        onSaveToGrammar={onSaveTextToGrammar}
       />
     ) : null
 
@@ -2415,7 +2539,7 @@ export function BookCanvasStage({
       selectedUnitId &&
       interactiveVocabPageHighlightsEnabled &&
       interactiveVocabHighlightsEnabled &&
-      interactiveVocabWords.length > 0 &&
+      (interactiveVocabWords.length > 0 || interactiveVocabCallout) &&
       onInteractiveVocabHit ? (
         <InteractiveVocabHighlightLayer
           words={interactiveVocabWords}
@@ -2431,6 +2555,10 @@ export function BookCanvasStage({
           interactive={!readingCheckHotspotPlacementActive && !boardLinkPlacementActive && !audioPinPlacementActive}
           onVocabHit={onInteractiveVocabHit}
           savedTapSpots={interactiveVocabTapSpots}
+          callout={interactiveVocabCallout}
+          onCalloutDismiss={onInteractiveVocabCalloutDismiss}
+          onCalloutSpeak={onInteractiveVocabCalloutSpeak}
+          onCalloutOpenCard={onInteractiveVocabCalloutOpenCard}
         />
       ) : null}
       {selectedBookId && selectedUnitId ? (

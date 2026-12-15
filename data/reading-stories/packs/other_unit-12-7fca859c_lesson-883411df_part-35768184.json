@@ -1,0 +1,247 @@
+{
+  "storyId": "other::unit-12-7fca859c::lesson-883411df::part-35768184",
+  "bookId": "other",
+  "unitId": "unit-12-7fca859c",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-c9a2ee23",
+      "label": "Kris Davies painting",
+      "displayPage": 13,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 13,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-983e55f6",
+          "kind": "true_false",
+          "prompt": "Did Kris Davies start painting when he was 12 years old?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Kris Davies started painting when he was 12. He's now 15, and has a website of his own paintings.",
+          "evidenceHighlight": "started painting when he was 12"
+        }
+      ]
+    },
+    {
+      "id": "stop-75303885",
+      "label": "Josh's lunch",
+      "displayPage": 18,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 18,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-2abfa225",
+          "kind": "mcq",
+          "prompt": "Where does Josh usually buy his school lunch?",
+          "choices": [
+            "From a school canteen",
+            "From the tuck shop",
+            "From a local restaurant",
+            "From home"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "There isn't a school canteen (a kind of restaurant) so I buy my lunch from the tuck shop. That's a kind of school café.",
+          "evidenceHighlight": "buy my lunch from the tuck shop"
+        }
+      ]
+    },
+    {
+      "id": "stop-f4a8e423",
+      "label": "Ella's castle trip",
+      "displayPage": 29,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 29,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-6e929b0c",
+          "kind": "true_false",
+          "prompt": "Did Ella have a picnic outside in the castle garden?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "We had a picnic outside in the castle garden, and then we went on a tour of the inside.",
+          "evidenceHighlight": "had a picnic outside in the castle garden"
+        }
+      ]
+    },
+    {
+      "id": "stop-52b8f60c",
+      "label": "Singapore trip",
+      "displayPage": 33,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 33,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-545caef2",
+          "kind": "mcq",
+          "prompt": "What did the writer's dad buy on Orchard Road?",
+          "choices": [
+            "A new camera",
+            "Some clothes",
+            "A map",
+            "A postcard"
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "I bought some clothes from TANGS, a department store, and my dad got a new camera, which takes great photos.",
+          "evidenceHighlight": "dad got a new camera"
+        }
+      ]
+    },
+    {
+      "id": "stop-33ae39a0",
+      "label": "Alexis Lewis invention",
+      "displayPage": 37,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 37,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-d8f6d761",
+          "kind": "true_false",
+          "prompt": "Did Alexis add wheels to her wooden sledge design?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Alexis knew that in North America, before there were cars, horses pulled heavy things on a travois (a type of sledge), made of wood. Alexis thought people could do the same, but she added wheels.",
+          "evidenceHighlight": "she added wheels"
+        }
+      ]
+    },
+    {
+      "id": "stop-4baa7563",
+      "label": "Camila Rodriguez music",
+      "displayPage": 42,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 42,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-0b7ef689",
+          "kind": "mcq",
+          "prompt": "What instrument could Camila play well when she was 11?",
+          "choices": [
+            "The guitar",
+            "The piano",
+            "The violin",
+            "The drums"
+          ],
+          "correctIndex": 2,
+          "correctTrue": null,
+          "evidenceSnippet": "When Camila was 11 she could play the violin well and her dream was to become a musician.",
+          "evidenceHighlight": "play the violin well"
+        }
+      ]
+    },
+    {
+      "id": "stop-7de1cb60",
+      "label": "Melanie Dee competition",
+      "displayPage": 48,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 48,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-816fadbe",
+          "kind": "true_false",
+          "prompt": "Did Melanie win a trip to Guadeloupe in a competition?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "A man told me I was the winner in a competition. The was a trip to Guadeloupe with a tour group!",
+          "evidenceHighlight": "trip to Guadeloupe"
+        }
+      ]
+    },
+    {
+      "id": "stop-280b91f0",
+      "label": "Hayley Moore unicycle",
+      "displayPage": 53,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 53,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-5690e1b5",
+          "kind": "mcq",
+          "prompt": "What is Hayley's favourite activity at the circus club?",
+          "choices": [
+            "Juggling balls",
+            "Riding the unicycle",
+            "Walking on a tightrope",
+            "Climbing a rope"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Hayley's favourite activity at the club is riding the unicycle – a bicycle with only one wheel.",
+          "evidenceHighlight": "riding the unicycle"
+        }
+      ]
+    },
+    {
+      "id": "stop-765ce045",
+      "label": "PC Bangs in South Korea",
+      "displayPage": 70,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 70,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-70e893a9",
+          "kind": "true_false",
+          "prompt": "Is a PC Bang a kind of internet café or games centre?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Bang is a Korean word for room so a PC Bang is a kind of internet café or games centre with hourly fees of about $1 per hour.",
+          "evidenceHighlight": "internet café or games centre"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-04T11:36:53.327Z",
+  "approvedAt": "2026-12-04T11:36:53.327Z",
+  "autoApprovedAt": "2026-12-04T11:36:53.327Z"
+}

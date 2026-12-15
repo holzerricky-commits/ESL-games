@@ -11,7 +11,7 @@ export function GamesGrid() {
       {GAMES.map((game) => (
         <article
           key={game.slug}
-          className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:border-[var(--brand-blue)] hover:shadow-[0_0_24px_rgba(59,130,246,0.15)]"
+          className="group flex flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] transition-colors duration-200 hover:border-[var(--brand-blue)]"
         >
           <div className="relative aspect-[3/2] w-full overflow-hidden bg-[var(--surface-3)]">
             <Image
@@ -24,16 +24,7 @@ export function GamesGrid() {
               priority={game.slug === 'timed-challenge'}
             />
             <div className="absolute right-3 top-3">
-              <Badge
-                variant="outline"
-                className={
-                  game.available
-                    ? 'border-[var(--brand-green)] bg-[var(--surface-2)]/95 text-[var(--brand-green)] backdrop-blur-sm'
-                    : 'border-[var(--border)] bg-[var(--surface-2)]/95 text-muted-foreground backdrop-blur-sm'
-                }
-              >
-                {game.badge}
-              </Badge>
+              <Badge variant={game.available ? 'success' : 'secondary'}>{game.badge}</Badge>
             </div>
           </div>
 
@@ -47,7 +38,7 @@ export function GamesGrid() {
               {game.available ? (
                 <Button
                   asChild
-                  className="w-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-bright)] text-white font-bold gap-2 shadow-[0_0_16px_rgba(59,130,246,0.25)]"
+                  className="w-full gap-2 bg-[var(--brand-blue)] font-bold text-white transition-colors hover:bg-[var(--brand-blue-bright)]"
                 >
                   <Link href={gameHref(game.slug)}>
                     Open game

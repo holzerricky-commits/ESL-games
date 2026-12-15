@@ -351,18 +351,18 @@ function SetupStepPill({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-        done && 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-        !done && active && 'bg-[var(--brand-blue)] text-white',
-        !done && !active && 'text-muted-foreground',
+        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold tracking-tight transition-colors',
+        done && 'bg-[var(--status-ok)] text-white',
+        !done && active && 'bg-[var(--ink)] text-[var(--paper)]',
+        !done && !active && 'border border-[var(--line)] text-[var(--mute)]',
       )}
     >
       <span
         className={cn(
           'inline-flex size-5 items-center justify-center rounded text-[11px] font-semibold',
-          done && 'bg-emerald-600/15',
+          done && 'bg-black/15',
           !done && active && 'bg-white/20',
-          !done && !active && 'bg-muted',
+          !done && !active && 'bg-[var(--wash)]',
         )}
       >
         {done ? <Check size={12} aria-hidden /> : step}

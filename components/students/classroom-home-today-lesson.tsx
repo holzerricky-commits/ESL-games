@@ -1,17 +1,27 @@
 'use client'
 
+import { cn } from '@/lib/utils'
 import type { ClassroomHomeGoalLine } from '@/lib/students/classroom-home-goals'
 
 interface ClassroomHomeTodayLessonProps {
   contextLine: string | null
   lines: ClassroomHomeGoalLine[]
+  /** WELCOME desk: whisper kicker + denser goal lines. */
+  quiet?: boolean
 }
 
-export function ClassroomHomeTodayLesson({ contextLine, lines }: ClassroomHomeTodayLessonProps) {
+export function ClassroomHomeTodayLesson({
+  contextLine,
+  lines,
+  quiet = false,
+}: ClassroomHomeTodayLessonProps) {
   return (
-    <section className="book-launch-today" aria-label="Today's lesson">
+    <section
+      className={cn('book-launch-today', quiet && 'book-launch-today--quiet')}
+      aria-label="Today's lesson"
+    >
       <div className="book-launch-today__head">
-        <p className="book-launch-today__kicker">Today&apos;s lesson</p>
+        <p className="book-launch-today__kicker">{quiet ? 'Today' : "Today's lesson"}</p>
       </div>
 
       {contextLine ? <p className="book-launch-today__context">{contextLine}</p> : null}
@@ -23,8 +33,17 @@ export function ClassroomHomeTodayLesson({ contextLine, lines }: ClassroomHomeTo
             const detail = line.detail?.trim()
             return (
               <li key={`${line.kind ?? 'part'}:${title}:${index}`}>
-                <span className="book-launch-today__kind">{title}</span>
-                {detail ? <span className="book-launch-today__detail">{detail}</span> : null}
+                {quiet ? (
+                  <span className="book-launch-today__kind">
+                    {title}
+                    {detail ? ` · ${detail}` : ''}
+                  </span>
+                ) : (
+                  <>
+                    <span className="book-launch-today__kind">{title}</span>
+                    {detail ? <span className="book-launch-today__detail">{detail}</span> : null}
+                  </>
+                )}
               </li>
             )
           })}

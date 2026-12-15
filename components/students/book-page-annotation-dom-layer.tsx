@@ -61,7 +61,12 @@ import {
   annotationTextCssWeight,
   type AnnotationTextFontId,
 } from '@/lib/books/annotation-text-fonts'
-import { isTranslationChipText, TRANSLATION_CHIP_PREVIEW_CLASS } from '@/lib/translate/place-translation-chip'
+import {
+  isTranslationChipText,
+  TRANSLATION_CHIP_EDIT_SHADOW,
+  TRANSLATION_CHIP_PREVIEW_CLASS,
+  translationChipPreviewStyle,
+} from '@/lib/translate/place-translation-chip'
 import {
   computeFilledPillLayout,
   layoutTextLabelField,
@@ -1282,7 +1287,9 @@ function EditableBlock({
               }
             >
               {translationChip && !showTextarea ? (
-                <span className={TRANSLATION_CHIP_PREVIEW_CLASS}>{cmd.text}</span>
+                <span className={TRANSLATION_CHIP_PREVIEW_CLASS} style={translationChipPreviewStyle(fs)}>
+                  {cmd.text}
+                </span>
               ) : textVariant === 'filled' && fillHex ? (
                 <div
                   className={cn(
@@ -1308,10 +1315,8 @@ function EditableBlock({
                       fillHex={fillHex}
                       rowMinPx={rowMinPx}
                       textAlign={cmd.textAlign}
-                      roundedClassName={translationChip ? 'rounded-lg' : 'rounded-sm'}
-                      boxShadow={
-                        translationChip ? '0 4px 16px rgba(0,0,0,0.35)' : undefined
-                      }
+                      roundedClassName={translationChip ? 'rounded-md' : 'rounded-sm'}
+                      boxShadow={translationChip ? TRANSLATION_CHIP_EDIT_SHADOW : undefined}
                     />
                   </div>
                   {canEdit ? (

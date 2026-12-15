@@ -1,0 +1,223 @@
+{
+  "storyId": "other::unit-12-7fca859c::lesson-883411df::part-80cb2117",
+  "bookId": "other",
+  "unitId": "unit-12-7fca859c",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-841953d3",
+      "label": "Leo's family",
+      "displayPage": 5,
+      "midPageNote": "Leo section",
+      "hotspot": {
+        "pdfPage": 5,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-40aff8e5",
+          "kind": "true_false",
+          "prompt": "Does Leo have to share a bedroom with his brother?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "My brother and I have one bedroom, and my sisters have another.",
+          "evidenceHighlight": "My brother and I have one bedroom"
+        }
+      ]
+    },
+    {
+      "id": "stop-a193000b",
+      "label": "Kris Davies painting",
+      "displayPage": 13,
+      "midPageNote": "Kris Davies interview",
+      "hotspot": {
+        "pdfPage": 13,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-5adbe06a",
+          "kind": "mcq",
+          "prompt": "Who asked Kris to paint his very first card?",
+          "choices": [
+            "His mother",
+            "His sister",
+            "His uncle",
+            "His friend"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Then, a few years ago, my sister asked me to paint a card for a friend’s birthday.",
+          "evidenceHighlight": "my sister asked me to paint a card"
+        }
+      ]
+    },
+    {
+      "id": "stop-8fe0bb66",
+      "label": "Teen sports",
+      "displayPage": 24,
+      "midPageNote": "Paula, Molly, Erol section",
+      "hotspot": {
+        "pdfPage": 24,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-a5d8173f",
+          "kind": "true_false",
+          "prompt": "Does Molly the swimmer practice every morning before school?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Molly is a swimmer. She swims every morning before she goes to school and she often swims in the evening, too.",
+          "evidenceHighlight": "She swims every morning before she goes to school"
+        }
+      ]
+    },
+    {
+      "id": "stop-6da3346c",
+      "label": "Castle trip",
+      "displayPage": 29,
+      "midPageNote": "Ella, Carole, Tina section",
+      "hotspot": {
+        "pdfPage": 29,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-983c9829",
+          "kind": "mcq",
+          "prompt": "What did Carole and her friends think about drawing the castle garden?",
+          "choices": [
+            "It was exciting",
+            "It was very boring",
+            "It was too difficult",
+            "It was amazing"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "My friends all said that was really boring, and I agreed.",
+          "evidenceHighlight": "really boring"
+        }
+      ]
+    },
+    {
+      "id": "stop-a0a41e50",
+      "label": "Alexis Lewis inventor",
+      "displayPage": 37,
+      "midPageNote": "Alexis Lewis travois",
+      "hotspot": {
+        "pdfPage": 37,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-34275aee",
+          "kind": "true_false",
+          "prompt": "Did Alexis use heavy wood to build her new travois?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "To make her travois light, she used bamboo, a plant which grows in Africa, not wood.",
+          "evidenceHighlight": null
+        }
+      ]
+    },
+    {
+      "id": "stop-5a86c205",
+      "label": "Hospital visit",
+      "displayPage": 66,
+      "midPageNote": "Alessio, Selim, Esteban section",
+      "hotspot": {
+        "pdfPage": 66,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-0dcfe649",
+          "kind": "mcq",
+          "prompt": "Why did Esteban have to stay in the hospital for two days?",
+          "choices": [
+            "He broke his leg",
+            "He had a bad cold",
+            "He visited his friend",
+            "He had a temperature"
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "I had to go to hospital when I broke my leg. I was there for two days.",
+          "evidenceHighlight": "when I broke my leg"
+        }
+      ]
+    },
+    {
+      "id": "stop-fee2afa3",
+      "label": "PC Bangs in South Korea",
+      "displayPage": 70,
+      "midPageNote": "PC Bangs text",
+      "hotspot": {
+        "pdfPage": 70,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-f1c1fd78",
+          "kind": "true_false",
+          "prompt": "Are PC Bangs popular places for teenagers to meet?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "PC Bangs are particularly popular with teenagers as social meeting places.",
+          "evidenceHighlight": "popular with teenagers as social meeting places"
+        }
+      ]
+    },
+    {
+      "id": "stop-fc52474c",
+      "label": "Dan's morning",
+      "displayPage": 109,
+      "midPageNote": "Dan story",
+      "hotspot": {
+        "pdfPage": 109,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-26a98a87",
+          "kind": "mcq",
+          "prompt": "Why was the café closed when Dan went to get food?",
+          "choices": [
+            "It was late at night",
+            "It was only 6.30 in the morning",
+            "It was closed for the whole week",
+            "The owner was on holiday"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "He went to a café. It was closed. It was only 6.30 in the morning!",
+          "evidenceHighlight": "It was only 6.30 in the morning!"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-07T13:47:56.239Z",
+  "approvedAt": "2026-12-07T13:47:56.238Z",
+  "autoApprovedAt": "2026-12-07T13:47:56.238Z"
+}

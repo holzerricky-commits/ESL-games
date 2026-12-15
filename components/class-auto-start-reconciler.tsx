@@ -15,6 +15,7 @@ const TOASTED_STARTED_PREFIX = 'class-auto-start-toasted'
 const TOASTED_BLOCKED_PREFIX = 'class-auto-start-blocked'
 const TOASTED_AUTO_END_PREFIX = 'class-hard-auto-end-toasted'
 const TOASTED_MISSED_PREFIX = 'class-missed-toasted'
+const TOASTED_REOPENED_PREFIX = 'class-future-completed-reopened'
 
 function dayKey(): string {
   const d = new Date()
@@ -37,6 +38,10 @@ function missedToastKey(sessionId: string): string {
   return `${TOASTED_MISSED_PREFIX}:${sessionId}:${dayKey()}`
 }
 
+function reopenedToastKey(sessionId: string): string {
+  return `${TOASTED_REOPENED_PREFIX}:${sessionId}:${dayKey()}`
+}
+
 function wasToasted(key: string): boolean {
   if (typeof window === 'undefined') return false
   try {
@@ -55,8 +60,8 @@ function markToasted(key: string): void {
 }
 
 /**
- * Catch-up while the teacher app is open: auto-end overdue live, mark no-shows missed,
- * soft auto-start in-window. Does not force-navigate into the book on start.
+ * Catch-up while the teacher app is open: heal future-completed, auto-end overdue live,
+ * mark no-shows missed, soft auto-start in-window. Does not force-navigate into the book on start.
  */
 export function ClassAutoStartReconciler() {
   const router = useRouter()
@@ -77,6 +82,15 @@ export function ClassAutoStartReconciler() {
 
       const result = reconcileClassScheduleCatchUp(Date.now())
 
+      for (const row of result.reopened) {
+        const key = reopenedToastKey(row.sessionId)
+        if (wasToasted(key)) continue
+        markToasted(key)
+        toast.message(`${row.studentName}'s class is upcoming again`, {
+          description: 'It was marked completed while still in the future — reopened so you can teach it.',
+        })
+      }
+
       for (const row of result.autoEnded) {
         if (row.alreadyEnded) continue
         keepClassAnnotationChanges(row.sessionId)
@@ -92,8 +106,8 @@ export function ClassAutoStartReconciler() {
         const key = missedToastKey(row.sessionId)
         if (wasToasted(key)) continue
         markToasted(key)
-        toast.message(`${row.studentName}'s class was missed`, {
-          description: 'Reschedule or mark taught from Today or the schedule.',
+        toast.message(`${row.studentName}'s class was a no show`, {
+          description: 'Reschedule, mark taught, cancel, or delete from Today or the schedule.',
         })
       }
 

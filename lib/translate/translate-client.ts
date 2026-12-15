@@ -8,6 +8,8 @@ export type TranslationAlternative = {
 
 export type TranslationResult = {
   source: string
+  /** Typed query when it differed from `source` after soft spelling correction. */
+  correctedFrom?: string
   chinese: string
   pinyin: string
   exampleEn: string
@@ -21,6 +23,7 @@ export type FetchTranslationOutcome =
 
 type TranslateApiResponse = {
   ok?: boolean
+  normalizedEnglish?: string
   chinese?: string
   pinyin?: string
   exampleEn?: string
@@ -98,19 +101,28 @@ async function fetchTranslationOnce(
     return { ok: true, result: cached }
   }
 
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 28_000)
   try {
     const res = await fetch('/api/translate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, context: ctx }),
+      signal: controller.signal,
     })
     const data = (await res.json()) as TranslateApiResponse
     if (!res.ok || !data.ok || !data.chinese) {
       return { ok: false, error: data.error ?? 'Translation failed.' }
     }
 
+    const normalized =
+      typeof data.normalizedEnglish === 'string' ? data.normalizedEnglish.trim() : ''
+    const source = (normalized || text).slice(0, 240)
+    const correctedFrom =
+      source.toLowerCase() !== text.toLowerCase() ? text : undefined
     const entry: TranslationResult = {
-      source: text,
+      source,
+      ...(correctedFrom ? { correctedFrom } : {}),
       chinese: data.chinese,
       pinyin: data.pinyin ?? '',
       exampleEn: typeof data.exampleEn === 'string' ? data.exampleEn.trim() : '',
@@ -124,7 +136,12 @@ async function fetchTranslationOnce(
     }
     cache.set(cacheId, entry)
     return { ok: true, result: entry }
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      return { ok: false, error: 'Translation timed out. Try again.' }
+    }
     return { ok: false, error: 'Translation failed. Check your connection.' }
+  } finally {
+    clearTimeout(timeout)
   }
 }

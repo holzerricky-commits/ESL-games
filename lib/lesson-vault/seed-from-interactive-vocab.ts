@@ -20,6 +20,43 @@ export type SeedInteractiveVocabInput = LessonVaultLessonRef & {
   parts: readonly SeedInteractiveVocabPart[]
 }
 
+export type SeedTargetVocabularyInput = {
+  partId: string
+  partTitle: string
+  pdfPage: number
+  words: readonly string[]
+  /** Example sentences from the vocab page, keyed lowercase headword. */
+  examplesByWord?: Readonly<Record<string, string>>
+}
+
+/** Turns lesson-frame targetVocabulary headwords into seed parts (sentence from page when known). */
+export function seedPartsFromTargetVocabulary(
+  input: SeedTargetVocabularyInput,
+): SeedInteractiveVocabPart[] {
+  const words = input.words
+    .map((word, index) => {
+      const trimmed = word.trim()
+      if (!trimmed) return null
+      const example = (input.examplesByWord?.[trimmed.toLowerCase()] ?? '').trim()
+      return {
+        id: `frame-vocab-${index + 1}`,
+        word: trimmed,
+        definition: '',
+        examples: example ? [example] : ([] as string[]),
+      }
+    })
+    .filter((row): row is NonNullable<typeof row> => row != null)
+  if (words.length === 0) return []
+  return [
+    {
+      partId: input.partId,
+      partTitle: input.partTitle,
+      pdfPage: input.pdfPage > 0 ? Math.floor(input.pdfPage) : 1,
+      words,
+    },
+  ]
+}
+
 function findLessonCard(
   cards: readonly LessonVaultCard[],
   ref: LessonVaultLessonRef,

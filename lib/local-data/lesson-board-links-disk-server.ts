@@ -1,10 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import {
   emptyLessonBoardLinksDiskPayload,
   normalizeLessonBoardLinksDiskPayload,
   type LessonBoardLinksDiskPayload,
 } from '@/lib/local-data/lesson-board-links-disk-types'
-import { LESSON_BOARD_LINKS_JSON_PATH, STUDENT_RECORDS_DIR } from '@/lib/local-data/student-records-paths'
+import { LESSON_BOARD_LINKS_JSON_PATH } from '@/lib/local-data/student-records-paths'
+import { writeJsonFileAtomic } from '@/lib/local-data/write-json-file-atomic'
 
 let writeQueue = Promise.resolve()
 
@@ -15,13 +16,6 @@ function enqueueWrite<T>(writer: () => Promise<T>): Promise<T> {
     () => undefined,
   )
   return run
-}
-
-async function writeJsonFileAtomic(path: string, value: unknown): Promise<void> {
-  await mkdir(STUDENT_RECORDS_DIR, { recursive: true })
-  const tmp = `${path}.tmp`
-  await writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
-  await rename(tmp, path)
 }
 
 export async function readLessonBoardLinksFromDisk(): Promise<LessonBoardLinksDiskPayload> {

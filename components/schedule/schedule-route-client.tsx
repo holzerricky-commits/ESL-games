@@ -17,7 +17,7 @@ function SchedulePageContent() {
         titleClassName="text-3xl sm:text-4xl"
         showDivider={false}
       />
-      <div className="mx-auto w-full max-w-7xl">
+      <div className="mt-4 w-full">
         <WeekScheduleView highlightStudentId={highlightStudentId} />
       </div>
     </>

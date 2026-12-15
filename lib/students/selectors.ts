@@ -1,4 +1,8 @@
-import { getCachedStudents, isStudentRecordsDiskActive } from '@/lib/local-data/student-records-client'
+import {
+  flushStudentRecordsToDisk,
+  getCachedStudents,
+  isStudentRecordsDiskActive,
+} from '@/lib/local-data/student-records-client'
 import {
   flushWeeklyScheduleToDisk,
   getWeeklyScheduleDiskCache,
@@ -31,6 +35,7 @@ import { generateStudentId, normalizeStudentKey } from '@/lib/students/identity'
 import { sanitizePrepTimeBlocks, type ClassPrepTimeBlock } from '@/lib/students/class-prep-outline'
 import { hasPrepExtras, sanitizeClassPrepExtras, type ClassPrepExtrasPayload } from '@/lib/students/class-prep-extras'
 import { sanitizeClassroomHomeGoals, type ClassroomHomeGoals } from '@/lib/students/classroom-home-goals'
+import { sanitizeWelcomePrep } from '@/lib/students/learning-vault-view'
 import {
   collectClassPrepSignals,
   dueReviewWordsForSession,
@@ -51,12 +56,32 @@ import {
   type StudentWordReviewRow,
   type StudentWordReviewView,
 } from '@/lib/students/student-word-review'
-import { daysAheadToCover } from '@/lib/schedule/month-view-layout'
+import { CLASS_GENERATION_MAX_DAYS, daysAheadToCover } from '@/lib/schedule/month-view-layout'
 import { normalizeClassDurationMinutes } from '@/lib/schedule/class-duration'
 import {
   formatScheduleConflictError,
   type ScheduleConflict,
 } from '@/lib/schedule/schedule-conflict-messages'
+import {
+  evaluateTeachingAvailability,
+  teachingAvailabilityFailure,
+  type ScheduleWriteOptions,
+  type TeachingAvailabilityBlockReason,
+} from '@/lib/schedule/teaching-availability'
+import {
+  addDaysToDateKey,
+  dayOfWeekForDateKey,
+  deviceDateKey,
+  deviceLocalStartForStudentSlotOnDate,
+  deviceWeeklyPatternToStudentZone,
+  isoFromDeviceWallClock,
+  isoFromZonedWallClock,
+  DEFAULT_STUDENT_TIME_ZONE,
+  isValidIanaTimeZone,
+  resolveStudentTimeZone,
+  wallClockInZone,
+  zonedDateKeyToday,
+} from '@/lib/schedule/zoned-time'
 import {
   sanitizeMapPathSegments,
   syncAllSegmentEndpoints,
@@ -112,6 +137,33 @@ import type {
 } from '@/lib/types'
 
 import { buildStudentFinishSetupHref, buildStudentOpenPlanHref, resolveStudentSetupStatus, studentHasBookedClass } from '@/lib/students/student-setup-status'
+import {
+  applyPaymentAgreementPatch,
+  normalizeBillingMonth,
+  paymentAgreementUnchanged,
+  resolveStudentPaymentAgreement,
+  resolveStudentRegularClassSummary,
+  type StudentPaymentAgreementPatch,
+} from '@/lib/students/payment-agreement'
+import {
+  buildPaymentDraftView,
+  endOfBillingMonthDate,
+  listPaymentDraftCandidateClassIds,
+  nextMonthDraftTargetKey,
+  paymentDraftForSave,
+  resolveStudentPaymentDraft,
+  withClassWaived,
+} from '@/lib/students/payment-draft'
+import {
+  coveredClassIdsFromInvoices,
+  freezePaymentDraftToInvoice,
+  markPaymentInvoicePaid,
+  paymentInvoiceToView,
+  resolveStudentPaymentInvoices,
+  resolveStudentPaymentMarker,
+  canDeletePaymentInvoice,
+} from '@/lib/students/payment-invoice'
+import type { StudentPaymentDraftKind, StudentPaymentInvoice } from '@/lib/types'
 import type { StudentSetupStatus } from '@/lib/students/student-setup-status'
 import {
   canExtendClassBy,
@@ -134,16 +186,26 @@ export function notifyStudentLocalDataChanged(studentId?: string): void {
 
 /** Missing / unknown rosterStatus counts as active (legacy records). */
 export function resolveStudentRosterStatus(student: Pick<StudentRecord, 'rosterStatus'>): StudentRosterStatus {
-  return student.rosterStatus === 'on_break' ? 'on_break' : 'active'
+  if (student.rosterStatus === 'on_break') return 'on_break'
+  if (student.rosterStatus === 'former') return 'former'
+  return 'active'
 }
 
 export function isStudentOnBreak(student: Pick<StudentRecord, 'rosterStatus'>): boolean {
   return resolveStudentRosterStatus(student) === 'on_break'
 }
 
+export function isStudentFormer(student: Pick<StudentRecord, 'rosterStatus'>): boolean {
+  return resolveStudentRosterStatus(student) === 'former'
+}
+
+export function isStudentActive(student: Pick<StudentRecord, 'rosterStatus'>): boolean {
+  return resolveStudentRosterStatus(student) === 'active'
+}
+
 /** Active students only — used for schedule conflicts, calendar, and the main roster. */
 export function getActiveStudents(): StudentRecord[] {
-  return getStudents().filter((row) => !isStudentOnBreak(row))
+  return getStudents().filter((row) => isStudentActive(row))
 }
 
 function activeStudentIds(): Set<string> {
@@ -156,6 +218,10 @@ function activeStudentIds(): Set<string> {
  */
 export function pruneOrphanWeeklySlots(): number {
   if (typeof window === 'undefined') return 0
+  // Weekly times often load before the roster. An empty student list then means
+  // "not loaded yet"; pruning would delete every saved weekly time.
+  if (isWeeklyScheduleDiskActive() && !isStudentRecordsDiskActive()) return 0
+  if (isStudentRecordsDiskActive() && getCachedStudents() === null) return 0
   const keepIds = activeStudentIds()
   const assignments = getWeeklySlotAssignments()
   const next = assignments.filter((slot) => keepIds.has(slot.studentId))
@@ -193,6 +259,10 @@ export interface StudentClassSessionInput {
   goals?: string[]
   activities?: string[]
   plannedVocabulary?: string[]
+  /** Per-class USD cents. `0` = gift. Omitted = normal rate. */
+  chargeUsdCents?: number
+  /** Trial / demo class. */
+  demo?: boolean
 }
 
 export interface StudentClassOutcomeInput {
@@ -272,6 +342,8 @@ export interface WeeklySlotAssignmentInput {
   startMinute: number
   durationMinutes: number
   studentId: string
+  /** Allow this write outside working days / teaching hours. */
+  allowOutsideTeachingAvailability?: boolean
 }
 
 export interface StudentSectionOption extends StudentBookSectionRef {
@@ -488,6 +560,12 @@ function normalizeClassStatus(status: unknown): StudentClassStatus {
     return status
   }
   return 'planned'
+}
+
+/** Whole USD cents for a class override. `0` is a gift. Invalid → undefined. */
+function sanitizeClassChargeUsdCents(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) return undefined
+  return raw
 }
 
 /** Finished / inactive for “next class” and start flows (not live, not upcoming). */
@@ -728,6 +806,8 @@ function sanitizeClassSession(raw: Partial<StudentClassSession> | null | undefin
         ? Math.max(15, Math.min(240, Math.floor(raw.durationMin)))
         : 45,
     status: normalizeClassStatus(raw.status),
+    chargeUsdCents: sanitizeClassChargeUsdCents(raw.chargeUsdCents),
+    demo: raw.demo === true ? true : undefined,
     goals: dedupeTrimmed(Array.isArray(raw.goals) ? raw.goals : []),
     activities: dedupeTrimmed(Array.isArray(raw.activities) ? raw.activities : []),
     plannedVocabulary: dedupeTrimmed(Array.isArray(raw.plannedVocabulary) ? raw.plannedVocabulary : []),
@@ -769,6 +849,7 @@ function sanitizeClassSession(raw: Partial<StudentClassSession> | null | undefin
       prepCarryOver: raw.prepCarryOver,
     }),
     classroomHomeGoals: sanitizeClassroomHomeGoals(raw.classroomHomeGoals),
+    welcomePrep: sanitizeWelcomePrep(raw.welcomePrep),
     aiPrepSummary:
       typeof raw.aiPrepSummary === 'string' && raw.aiPrepSummary.trim() ? raw.aiPrepSummary.trim() : undefined,
     classStartedAt: optionalIsoString(raw.classStartedAt),
@@ -807,6 +888,7 @@ function sanitizeWeeklyScheduleConfig(
     startMinute: normalizedStart,
     endMinute: normalizedEnd,
     slotMinutes: SLOT_MINUTES,
+    ...(raw?.slotTimesAnchoredToStudentTz === true ? { slotTimesAnchoredToStudentTz: true } : {}),
   }
 }
 
@@ -833,12 +915,18 @@ function sanitizeWeeklySlotAssignment(raw: Partial<WeeklySlotAssignment> | null 
 }
 
 function overlapsSlot(a: WeeklySlotAssignment, b: WeeklySlotAssignment): boolean {
-  if (a.dayOfWeek !== b.dayOfWeek) return false
-  const aStart = a.startMinute
-  const aEnd = a.startMinute + a.durationMinutes
-  const bStart = b.startMinute
-  const bEnd = b.startMinute + b.durationMinutes
-  return aStart < bEnd && bStart < aEnd
+  // Absolute overlap across a short device-local horizon (handles different student zones).
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  for (let i = 0; i < 14; i += 1) {
+    const day = new Date(today)
+    day.setDate(today.getDate() + i)
+    const aStart = deviceLocalStartMinuteForSlot(a, day)
+    const bStart = deviceLocalStartMinuteForSlot(b, day)
+    if (aStart == null || bStart == null) continue
+    if (sessionMinutesOverlap(aStart, a.durationMinutes, bStart, b.durationMinutes)) return true
+  }
+  return false
 }
 
 function sessionMinutesOverlap(aStart: number, aDur: number, bStart: number, bDur: number): boolean {
@@ -846,10 +934,7 @@ function sessionMinutesOverlap(aStart: number, aDur: number, bStart: number, bDu
 }
 
 export function localDateKey(day: Date): string {
-  const y = day.getFullYear()
-  const m = String(day.getMonth() + 1).padStart(2, '0')
-  const d = String(day.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
+  return deviceDateKey(day)
 }
 
 function sanitizeWeeklySlotException(
@@ -873,11 +958,132 @@ function sanitizeWeeklySlotException(
   }
 }
 
+/** Device-local wall clock → UTC ISO (one-off picks, conflict math on the teacher grid). */
 function isoForSlotDate(date: Date, startMinute: number): string {
-  const out = new Date(date)
-  out.setHours(0, 0, 0, 0)
-  out.setMinutes(startMinute)
-  return out.toISOString()
+  return isoFromDeviceWallClock(date, startMinute)
+}
+
+function studentTimeZoneForId(studentId: string): string {
+  const student = getStudents().find((row) => row.id === studentId)
+  return resolveStudentTimeZone(student)
+}
+
+function deviceLocalStartMinuteForSlot(slot: WeeklySlotAssignment, targetDay: Date): number | null {
+  return deviceLocalStartForStudentSlotOnDate({
+    slotDayOfWeek: slot.dayOfWeek,
+    slotStartMinute: slot.startMinute,
+    studentTimeZone: studentTimeZoneForId(slot.studentId),
+    targetDay,
+  })
+}
+
+function occurrenceDateKeyForSession(
+  session: Pick<StudentClassSession, 'scheduledFor'>,
+  studentId: string,
+): string | null {
+  const wall = wallClockInZone(session.scheduledFor, studentTimeZoneForId(studentId))
+  return wall?.dateKey ?? null
+}
+
+/**
+ * One-time: rewrite weekly slot day/minute into each student’s timezone and
+ * rewrite exception date keys to match. Existing session instants stay.
+ */
+function persistWeeklyScheduleConfig(next: TeacherWeeklyScheduleConfig): void {
+  if (typeof window === 'undefined') return
+  if (isWeeklyScheduleDiskActive()) {
+    setWeeklyScheduleConfigOnDiskCache(next as unknown as Record<string, unknown>)
+    flushWeeklyScheduleToDisk()
+  } else {
+    try {
+      localStorage.setItem(WEEKLY_SCHEDULE_CONFIG_KEY, JSON.stringify(next))
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function ensureWeeklySlotsAnchoredToStudentTz(): void {
+  if (typeof window === 'undefined') return
+  const config = getTeacherWeeklyScheduleConfig()
+  if (config.slotTimesAnchoredToStudentTz) return
+
+  const assignments = getWeeklySlotAssignments()
+  const studentsById = new Map(getStudents().map((row) => [row.id, row]))
+  const nowMs = Date.now()
+
+  const nextAssignments = assignments.map((slot) => {
+    const student = studentsById.get(slot.studentId)
+    const studentTz = resolveStudentTimeZone(student)
+    const futureSessions = (student?.scheduledClasses ?? [])
+      .filter((session) => {
+        if (session.sourceSlotId !== slot.id) return false
+        if (session.status === 'cancelled') return false
+        const t = new Date(session.scheduledFor).getTime()
+        return Number.isFinite(t) && t >= nowMs - 24 * 60 * 60 * 1000
+      })
+      .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
+
+    const fromSession = futureSessions[0]
+    if (fromSession) {
+      const wall = wallClockInZone(fromSession.scheduledFor, studentTz)
+      if (wall) {
+        return {
+          ...slot,
+          dayOfWeek: wall.dayOfWeek,
+          startMinute: Math.floor(wall.startMinute / SLOT_MINUTES) * SLOT_MINUTES,
+          updatedAt: new Date().toISOString(),
+        }
+      }
+    }
+
+    const converted = deviceWeeklyPatternToStudentZone({
+      dayOfWeek: slot.dayOfWeek,
+      startMinute: slot.startMinute,
+      studentTimeZone: studentTz,
+    })
+    if (!converted) return slot
+    return {
+      ...slot,
+      dayOfWeek: converted.dayOfWeek,
+      startMinute: Math.floor(converted.startMinute / SLOT_MINUTES) * SLOT_MINUTES,
+      updatedAt: new Date().toISOString(),
+    }
+  })
+
+  const oldById = new Map(assignments.map((row) => [row.id, row]))
+  const nextExceptions = getWeeklySlotExceptions().map((exception) => {
+    const oldSlot = oldById.get(exception.slotId)
+    if (!oldSlot) return exception
+    const studentTz = resolveStudentTimeZone(studentsById.get(oldSlot.studentId))
+    const student = studentsById.get(oldSlot.studentId)
+    const matchingSession = (student?.scheduledClasses ?? []).find((session) => {
+      if (session.sourceSlotId !== exception.slotId) return false
+      return localDateKey(new Date(session.scheduledFor)) === exception.localDate
+    })
+    if (matchingSession) {
+      const wall = wallClockInZone(matchingSession.scheduledFor, studentTz)
+      if (wall) return { ...exception, localDate: wall.dateKey, updatedAt: new Date().toISOString() }
+    }
+    const parts = exception.localDate.split('-').map(Number)
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return exception
+    const deviceDay = new Date(parts[0]!, parts[1]! - 1, parts[2]!)
+    const iso = isoFromDeviceWallClock(deviceDay, oldSlot.startMinute)
+    const wall = wallClockInZone(iso, studentTz)
+    if (!wall) return exception
+    return { ...exception, localDate: wall.dateKey, updatedAt: new Date().toISOString() }
+  })
+
+  if (assignments.length > 0) {
+    saveWeeklySlotAssignments(nextAssignments)
+    saveWeeklySlotExceptions(nextExceptions)
+  }
+  persistWeeklyScheduleConfig(
+    sanitizeWeeklyScheduleConfig({
+      ...config,
+      slotTimesAnchoredToStudentTz: true,
+    }),
+  )
 }
 
 function sortClassesByDate(sessions: StudentClassSession[]): StudentClassSession[] {
@@ -905,10 +1111,9 @@ function formatNextClassLabel(nextClass: StudentClassSession | null): string {
 
 export function getStudentsListView(
   library?: BookLibraryPayload | null,
-  options?: { includeOnBreak?: boolean },
+  options?: { includeOnBreak?: boolean; includeFormer?: boolean },
 ): StudentListItemView[] {
   ensureStudentAssignmentsMigrated()
-  pruneOrphanWeeklySlots()
   generateScheduledClassesWindow(30)
   const knownStudents = getKnownStudentSummaries()
   const storedStudents = getStudents()
@@ -928,6 +1133,7 @@ export function getStudentsListView(
       updatedAt: now,
       assignedQuizIds: [],
       rosterStatus: 'active',
+      timeZone: DEFAULT_STUDENT_TIME_ZONE,
     }
     saveStudent(created)
     studentsByKey.set(key, created)
@@ -935,8 +1141,15 @@ export function getStudentsListView(
 
   const knownByKey = new Map(knownStudents.map((student) => [normalizeStudentKey(student.name), student]))
   const includeOnBreak = options?.includeOnBreak === true
+  const includeFormer = options?.includeFormer === true
   const allStudents = [...studentsByKey.values()]
-    .filter((student) => includeOnBreak || !isStudentOnBreak(student))
+    .filter((student) => {
+      const status = resolveStudentRosterStatus(student)
+      if (status === 'active') return true
+      if (status === 'on_break') return includeOnBreak
+      if (status === 'former') return includeFormer
+      return false
+    })
     .sort((a, b) => a.name.localeCompare(b.name))
   const allWeeklySlots = getWeeklySlotAssignments()
   const weeklySlotStudentIds = new Set(
@@ -996,20 +1209,29 @@ export function getStudentsListView(
       hasBookedClass: studentHasBookedClass(scheduledClasses),
     })
     const onBreak = isStudentOnBreak(student)
+    const former = isStudentFormer(student)
+    const offActiveRoster = onBreak || former
+    const paymentAgreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+    const paymentInvoices = resolveStudentPaymentInvoices(student.paymentInvoices)
+    const paymentDraft = paymentAgreement.onParentInvoices
+      ? resolveStudentPaymentDraft(student.paymentDraft)
+      : null
 
     return {
       id: student.id,
       studentKey,
       name: student.name,
       avatarUrl: student.avatarUrl,
+      coverPhotoUrl: student.coverPhotoUrl?.trim() || undefined,
       levelLabel: estimateLevel(known?.totalQuizzes ?? 0),
       progressLabel,
       coinsLabel: `Coins: ${progress.totalCoins}`,
       currentChallengeLabel,
       totalAttempts: known?.totalQuizzes ?? 0,
       lastActiveLabel: known ? formatLastActive(known.lastDate) : 'No activity yet',
-      nextClassLabel: onBreak ? 'On break' : formatNextClassLabel(nextClass),
-      nextClassAt: onBreak || !nextClass ? null : nextClass.scheduledFor,
+      nextClassLabel: former ? 'Former' : onBreak ? 'On break' : formatNextClassLabel(nextClass),
+      nextClassAt: offActiveRoster || !nextClass ? null : nextClass.scheduledFor,
+      nextClassId: offActiveRoster || !nextClass ? null : nextClass.id,
       curriculumBookLabel: curriculum.book,
       curriculumUnitLabel: curriculum.unit,
       curriculumPageLabel: curriculum.page,
@@ -1017,12 +1239,24 @@ export function getStudentsListView(
       curriculumThumbUnitId: curriculum.thumbUnitId,
       curriculumThumbPage: curriculum.thumbPage,
       createdAt: student.createdAt,
-      needsSetup: onBreak ? false : setup.needsSetup,
-      setupHint: onBreak ? 'On break — not on the active roster' : setup.setupHint,
+      needsSetup: offActiveRoster ? false : setup.needsSetup,
+      setupHint: former
+        ? 'Former — kept for history'
+        : onBreak
+          ? 'On break — not on the active roster'
+          : setup.setupHint,
       finishSetupHref: buildStudentFinishSetupHref(student.id, setup),
       openPlanHref: buildStudentOpenPlanHref(student.id),
       isOnBreak: onBreak,
       onBreakAt: typeof student.onBreakAt === 'string' ? student.onBreakAt : undefined,
+      isFormer: former,
+      formerAt: typeof student.formerAt === 'string' ? student.formerAt : undefined,
+      timeZone: resolveStudentTimeZone(student),
+      paymentMarker: resolveStudentPaymentMarker({
+        onParentInvoices: paymentAgreement.onParentInvoices,
+        hasDraft: Boolean(paymentDraft),
+        invoices: paymentInvoices,
+      }),
     }
   })
 
@@ -1038,6 +1272,21 @@ export function getStudentSetupStatus(studentId: string): StudentSetupStatus {
     return {
       needsSetup: false,
       setupHint: '',
+      hasBook: true,
+      hasWeeklySlot: true,
+      hasUpcomingClass: true,
+      weeklySlotSummary: '',
+      nextClassLabel: '',
+    }
+  }
+  // Off-roster students keep history readable; do not force the setup checklist.
+  if (!isStudentActive(student)) {
+    const hint = isStudentFormer(student)
+      ? 'Former — kept for history'
+      : 'On break — not on the active roster'
+    return {
+      needsSetup: false,
+      setupHint: hint,
       hasBook: true,
       hasWeeklySlot: true,
       hasUpcomingClass: true,
@@ -1073,7 +1322,7 @@ export function getStudentProfileView(
   library?: BookLibraryPayload | null,
 ): StudentProfileView | null {
   generateScheduledClassesWindow(30)
-  const students = getStudentsListView(library, { includeOnBreak: true })
+  const students = getStudentsListView(library, { includeOnBreak: true, includeFormer: true })
   const student =
     students.find((item) => item.id === studentId) ??
     students.find((item) =>
@@ -1127,6 +1376,7 @@ export function getStudentProfileView(
     challengeItems,
     avatarSummary: 'Avatar unlocks and cosmetics will plug in here.',
     infoSummary: 'Your teacher manages your path and settings from the plan screen.',
+    coverPhotoUrl: registryRecord?.coverPhotoUrl?.trim() || undefined,
     defaultDifficultyTier: registryRecord?.defaultDifficultyTier ?? DEFAULT_PLAY_TIER,
     assignedBookIds: dedupeStrings(registryRecord?.assignedBookIds ?? []),
     bookAssignmentStatus: (() => {
@@ -1141,6 +1391,32 @@ export function getStudentProfileView(
     ),
     scheduledClasses,
     showFirstClassWelcome: studentShowsFirstClassWelcome(registryRecord),
+    timeZone: resolveStudentTimeZone(registryRecord),
+    paymentAgreement: (() => {
+      const regular = resolveStudentRegularClassSummary({
+        weeklySlots: getWeeklySlotAssignments()
+          .filter((slot) => slot.studentId === student.id)
+          .map((slot) => ({
+            dayOfWeek: slot.dayOfWeek,
+            startMinute: slot.startMinute,
+            durationMinutes: slot.durationMinutes,
+          })),
+        classDurations: scheduledClasses.map((session) => session.durationMin),
+      })
+      return resolveStudentPaymentAgreement(registryRecord?.paymentAgreement, regular)
+    })(),
+    paymentDraft: (() => {
+      const agreement = resolveStudentPaymentAgreement(registryRecord?.paymentAgreement)
+      if (!agreement.onParentInvoices) return null
+      return resolveStudentPaymentDraft(registryRecord?.paymentDraft)
+    })(),
+    paymentInvoices: (() => {
+      const agreement = resolveStudentPaymentAgreement(registryRecord?.paymentAgreement)
+      if (!agreement.onParentInvoices) return []
+      return resolveStudentPaymentInvoices(registryRecord?.paymentInvoices)
+        .map(paymentInvoiceToView)
+        .sort((a, b) => b.sentAt.localeCompare(a.sentAt))
+    })(),
   }
 }
 
@@ -1356,12 +1632,16 @@ export function getTeacherWeeklyScheduleConfig(): TeacherWeeklyScheduleConfig {
 
 export function saveTeacherWeeklyScheduleConfig(input: Partial<TeacherWeeklyScheduleConfig>): { ok: true } {
   if (typeof window !== 'undefined') {
-    const next = sanitizeWeeklyScheduleConfig(input)
-    if (isWeeklyScheduleDiskActive()) {
-      setWeeklyScheduleConfigOnDiskCache(next as unknown as Record<string, unknown>)
-    } else {
-      localStorage.setItem(WEEKLY_SCHEDULE_CONFIG_KEY, JSON.stringify(next))
-    }
+    const previous = getTeacherWeeklyScheduleConfig()
+    const next = sanitizeWeeklyScheduleConfig({
+      ...previous,
+      ...input,
+      slotTimesAnchoredToStudentTz:
+        input.slotTimesAnchoredToStudentTz === true || previous.slotTimesAnchoredToStudentTz === true
+          ? true
+          : input.slotTimesAnchoredToStudentTz,
+    })
+    persistWeeklyScheduleConfig(next)
   }
   generateScheduledClassesWindow(30)
   return { ok: true }
@@ -1422,6 +1702,7 @@ function saveWeeklySlotAssignments(next: WeeklySlotAssignment[]): void {
   if (typeof window === 'undefined') return
   if (isWeeklyScheduleDiskActive()) {
     setWeeklySlotAssignmentsOnDiskCache(next)
+    flushWeeklyScheduleToDisk()
     return
   }
   try {
@@ -1460,6 +1741,7 @@ function saveWeeklySlotExceptions(next: WeeklySlotException[]): void {
   const pruned = pruneStaleWeeklySlotExceptions(next, 45)
   if (isWeeklyScheduleDiskActive()) {
     setWeeklySlotExceptionsOnDiskCache(pruned)
+    flushWeeklyScheduleToDisk()
     return
   }
   const write = (rows: WeeklySlotException[]) => {
@@ -1522,23 +1804,51 @@ function studentNameForId(studentId: string): string {
 }
 
 function isSchedulableStudent(student: StudentRecord | undefined): student is StudentRecord {
-  return !!student && !isStudentOnBreak(student)
+  return !!student && isStudentActive(student)
+}
+
+function inactiveRosterScheduleError(student: Pick<StudentRecord, 'rosterStatus'>): string {
+  if (isStudentFormer(student)) {
+    return 'This student is former. Restore them before scheduling a class.'
+  }
+  return 'This student is on break. Restore them before scheduling a class.'
+}
+
+function inactiveRosterWeeklyError(student: Pick<StudentRecord, 'rosterStatus'>): string {
+  if (isStudentFormer(student)) {
+    return 'This student is former. Restore them before setting a weekly time.'
+  }
+  return 'This student is on break. Restore them before setting a weekly time.'
 }
 
 function weeklySlotConflictMessage(collision: WeeklySlotAssignment): string {
+  // Conflict copy is for the teacher calendar — show device-local day/time.
+  let dayOfWeek = collision.dayOfWeek
+  let startMinute = collision.startMinute
+  const today = new Date()
+  today.setHours(12, 0, 0, 0)
+  for (let i = 0; i < 14; i += 1) {
+    const day = new Date(today)
+    day.setDate(today.getDate() + i)
+    const localStart = deviceLocalStartMinuteForSlot(collision, day)
+    if (localStart != null) {
+      dayOfWeek = day.getDay()
+      startMinute = localStart
+      break
+    }
+  }
   return formatScheduleConflictError({
     kind: 'weekly_slot',
     studentName: studentNameForId(collision.studentId),
-    dayOfWeek: collision.dayOfWeek,
-    startMinute: collision.startMinute,
+    dayOfWeek,
+    startMinute,
     durationMinutes: collision.durationMinutes,
   })
 }
 
-function slotHasExceptionOnDate(slotId: string, targetDay: Date): boolean {
-  const occurrenceDate = localDateKey(targetDay)
+function slotHasExceptionOnDate(slotId: string, occurrenceDateKey: string): boolean {
   return getWeeklySlotExceptions().some(
-    (row) => row.slotId === slotId && row.localDate === occurrenceDate,
+    (row) => row.slotId === slotId && row.localDate === occurrenceDateKey,
   )
 }
 
@@ -1548,17 +1858,21 @@ function slotWouldBlockTimeOnDate(
   snappedStart: number,
   durationMinutes: number,
 ): boolean {
-  if (slot.dayOfWeek !== targetDay.getDay()) return false
-  if (slotHasExceptionOnDate(slot.id, targetDay)) return false
+  const deviceStart = deviceLocalStartMinuteForSlot(slot, targetDay)
+  if (deviceStart == null) return false
 
   const student = getStudents().find((row) => row.id === slot.studentId)
   if (!isSchedulableStudent(student)) return false
 
-  const occurrenceDate = localDateKey(targetDay)
+  const occurrenceIso = isoForSlotDate(targetDay, deviceStart)
+  const occurrenceDate = occurrenceDateKeyForSession({ scheduledFor: occurrenceIso }, slot.studentId)
+  if (occurrenceDate && slotHasExceptionOnDate(slot.id, occurrenceDate)) return false
+
+  const deviceDayKey = localDateKey(targetDay)
   const sessionsOnDate = (student.scheduledClasses ?? []).filter((session) => {
     if (session.sourceSlotId !== slot.id) return false
     const when = new Date(session.scheduledFor)
-    return Number.isFinite(when.getTime()) && localDateKey(when) === occurrenceDate
+    return Number.isFinite(when.getTime()) && localDateKey(when) === deviceDayKey
   })
 
   if (
@@ -1573,7 +1887,7 @@ function slotWouldBlockTimeOnDate(
     return false
   }
 
-  return sessionMinutesOverlap(snappedStart, durationMinutes, slot.startMinute, slot.durationMinutes)
+  return sessionMinutesOverlap(snappedStart, durationMinutes, deviceStart, slot.durationMinutes)
 }
 
 export function findScheduleConflictOnDate(
@@ -1600,7 +1914,7 @@ export function findScheduleConflictOnDate(
     for (const session of student.scheduledClasses ?? []) {
       if (excludeSessionId && session.id === excludeSessionId) continue
       if (excludeSlotId && session.sourceSlotId?.trim() === excludeSlotId) continue
-      if (session.status === 'completed' || session.status === 'cancelled') continue
+      // Every visible calendar status blocks the slot — no double booking.
       const when = new Date(session.scheduledFor)
       const t = when.getTime()
       if (!Number.isFinite(t) || t < targetStartMs || t >= targetEndMs) continue
@@ -1639,7 +1953,7 @@ function findWeeklyPatternHorizonConflict(
   excludeSlotId?: string,
   daysAhead: number = 30,
 ): ScheduleConflict | null {
-  const windowDays = Math.max(1, Math.min(90, Math.floor(daysAhead)))
+  const windowDays = Math.max(1, Math.min(CLASS_GENERATION_MAX_DAYS, Math.floor(daysAhead)))
   generateScheduledClassesWindow(windowDays)
 
   const today = new Date()
@@ -1649,9 +1963,14 @@ function findWeeklyPatternHorizonConflict(
   const cursor = new Date(today)
 
   while (cursor < horizon) {
-    if (cursor.getDay() === assignment.dayOfWeek) {
-      const occurrenceDate = localDateKey(cursor)
-      if (excludeSlotId) {
+    const deviceStart = deviceLocalStartMinuteForSlot(assignment, cursor)
+    if (deviceStart != null) {
+      const occurrenceIso = isoForSlotDate(cursor, deviceStart)
+      const occurrenceDate = occurrenceDateKeyForSession(
+        { scheduledFor: occurrenceIso },
+        assignment.studentId,
+      )
+      if (excludeSlotId && occurrenceDate) {
         const exception = getWeeklySlotExceptions().find(
           (row) => row.slotId === excludeSlotId && row.localDate === occurrenceDate,
         )
@@ -1663,7 +1982,7 @@ function findWeeklyPatternHorizonConflict(
       const conflict = findScheduleConflictOnDate(
         null,
         cursor,
-        assignment.startMinute,
+        deviceStart,
         assignment.durationMinutes,
         { excludeSlotId },
       )
@@ -1675,20 +1994,35 @@ function findWeeklyPatternHorizonConflict(
   return null
 }
 
+export type ScheduleMutationResult<T extends object = object> =
+  | ({ ok: true } & T)
+  | {
+      ok: false
+      error: string
+      canOverride?: boolean
+      blockReason?: TeachingAvailabilityBlockReason
+    }
+
 export function validateSingleOccurrenceReschedule(
   studentId: string,
   sessionId: string | null,
   targetDay: Date,
   startMinute: number,
   durationMinutes: number,
-): { ok: true } | { ok: false; error: string } {
+  options?: ScheduleWriteOptions,
+): ScheduleMutationResult {
   const config = getTeacherWeeklyScheduleConfig()
-  if (!config.workingDays.includes(targetDay.getDay())) {
-    return { ok: false, error: 'Unavailable that day.' }
-  }
-  const endMinute = startMinute + durationMinutes
-  if (startMinute < config.startMinute || endMinute > config.endMinute) {
-    return { ok: false, error: 'Time is outside your configured teaching hours.' }
+  const availability = evaluateTeachingAvailability({
+    dayOfWeek: targetDay.getDay(),
+    startMinute,
+    durationMinutes,
+    workingDays: config.workingDays,
+    rangeStartMinute: config.startMinute,
+    rangeEndMinute: config.endMinute,
+    hoursError: 'Time is outside your configured teaching hours.',
+  })
+  if (!availability.ok && options?.allowOutsideTeachingAvailability !== true) {
+    return teachingAvailabilityFailure(availability)
   }
 
   generateScheduledClassesWindow(daysAheadToCover(targetDay))
@@ -1707,13 +2041,15 @@ export function rescheduleSingleClassOccurrence(
   targetDay: Date,
   startMinute: number,
   durationMinutes: number,
-): { ok: true } | { ok: false; error: string } {
+  options?: ScheduleWriteOptions,
+): ScheduleMutationResult {
   const validated = validateSingleOccurrenceReschedule(
     studentId,
     sessionId,
     targetDay,
     startMinute,
     durationMinutes,
+    options,
   )
   if (!validated.ok) return validated
 
@@ -1730,7 +2066,10 @@ export function rescheduleSingleClassOccurrence(
   if (!Number.isFinite(originalDate.getTime())) {
     return { ok: false, error: 'Invalid class date.' }
   }
-  const originalLocalDate = localDateKey(originalDate)
+  const originalLocalDate = occurrenceDateKeyForSession(session, studentId)
+  if (!originalLocalDate) {
+    return { ok: false, error: 'Invalid class date.' }
+  }
 
   const snappedStart = Math.floor(startMinute / SLOT_MINUTES) * SLOT_MINUTES
   const scheduledFor = isoForSlotDate(
@@ -1765,16 +2104,24 @@ export function rescheduleSingleClassOccurrence(
   return { ok: true }
 }
 
+export type CreateOneOffClassOptions = ScheduleWriteOptions & {
+  /** Per-class USD cents. `0` = gift. Omitted = normal rate. */
+  chargeUsdCents?: number
+  /** Trial / demo class. */
+  demo?: boolean
+}
+
 export function createOneOffClassSession(
   studentId: string,
   targetDay: Date,
   startMinute: number,
   durationMinutes: number,
-): { ok: true; session: StudentClassSession } | { ok: false; error: string } {
+  options?: CreateOneOffClassOptions,
+): ScheduleMutationResult<{ session: StudentClassSession }> {
   const studentCheck = getStudents().find((row) => row.id === studentId)
   if (!studentCheck) return { ok: false, error: 'Student not found.' }
-  if (isStudentOnBreak(studentCheck)) {
-    return { ok: false, error: 'This student is on break. Restore them before scheduling a class.' }
+  if (!isStudentActive(studentCheck)) {
+    return { ok: false, error: inactiveRosterScheduleError(studentCheck) }
   }
 
   const validated = validateSingleOccurrenceReschedule(
@@ -1783,11 +2130,18 @@ export function createOneOffClassSession(
     targetDay,
     startMinute,
     durationMinutes,
+    options,
   )
   if (!validated.ok) return validated
 
   const student = getStudents().find((row) => row.id === studentId)
   if (!student) return { ok: false, error: 'Student not found.' }
+
+  const chargeCheck = validateClassChargeAgainstAgreement(
+    options?.chargeUsdCents,
+    resolveStudentPaymentAgreement(student.paymentAgreement).rateUsdCents,
+  )
+  if (!chargeCheck.ok) return chargeCheck
 
   const snappedStart = Math.floor(startMinute / SLOT_MINUTES) * SLOT_MINUTES
   const scheduledFor = isoForSlotDate(
@@ -1800,7 +2154,85 @@ export function createOneOffClassSession(
     scheduledFor,
     durationMin: durationMinutes,
     status: 'planned',
+    chargeUsdCents: chargeCheck.chargeUsdCents,
+    demo: options?.demo === true ? true : undefined,
   })
+}
+
+/**
+ * Validate a per-class charge override.
+ * `undefined` / omitted clears to normal rate (returned as undefined).
+ * `0` is a gift. A positive amount must be below the standing rate when one exists.
+ */
+export function validateClassChargeAgainstAgreement(
+  chargeUsdCents: number | null | undefined,
+  rateUsdCents: number | null,
+): { ok: true; chargeUsdCents: number | undefined } | { ok: false; error: string } {
+  if (chargeUsdCents === null || chargeUsdCents === undefined) {
+    return { ok: true, chargeUsdCents: undefined }
+  }
+  if (!Number.isInteger(chargeUsdCents) || chargeUsdCents < 0) {
+    return { ok: false, error: 'Enter a valid dollar amount.' }
+  }
+  if (chargeUsdCents === 0) {
+    return { ok: true, chargeUsdCents: 0 }
+  }
+  if (typeof rateUsdCents === 'number' && rateUsdCents > 0 && chargeUsdCents >= rateUsdCents) {
+    return { ok: false, error: 'A discount must be less than the normal rate.' }
+  }
+  return { ok: true, chargeUsdCents }
+}
+
+/**
+ * Set or clear a per-class price. `null` restores the normal rate.
+ * Refuses when the class is already on a sent or paid invoice.
+ */
+export function setStudentClassCharge(
+  studentId: string,
+  sessionId: string,
+  chargeUsdCents: number | null,
+): { ok: true } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const sessions = student.scheduledClasses ?? []
+  const session = sessions.find((row) => row.id === sessionId)
+  if (!session) return { ok: false, error: 'Class session not found.' }
+
+  const covered = coveredClassIdsFromInvoices(resolveStudentPaymentInvoices(student.paymentInvoices))
+  if (covered.has(sessionId)) {
+    return { ok: false, error: 'This class is already on an invoice.' }
+  }
+
+  const agreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+  const chargeCheck = validateClassChargeAgainstAgreement(chargeUsdCents, agreement.rateUsdCents)
+  if (!chargeCheck.ok) return chargeCheck
+
+  const nowIso = new Date().toISOString()
+  const nextSessions = sortClassesByDate(
+    sessions
+      .map((row) => {
+        if (row.id !== sessionId) return row
+        const next: StudentClassSession = {
+          ...row,
+          updatedAt: nowIso,
+        }
+        if (chargeCheck.chargeUsdCents === undefined) {
+          delete next.chargeUsdCents
+        } else {
+          next.chargeUsdCents = chargeCheck.chargeUsdCents
+        }
+        return next
+      })
+      .map((row) => sanitizeClassSession(row))
+      .filter((row): row is StudentClassSession => !!row),
+  )
+
+  saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true }
 }
 
 export function updateOneOffClassSession(
@@ -1809,13 +2241,15 @@ export function updateOneOffClassSession(
   targetDay: Date,
   startMinute: number,
   durationMinutes: number,
-): { ok: true } | { ok: false; error: string } {
+  options?: ScheduleWriteOptions,
+): ScheduleMutationResult {
   const validated = validateSingleOccurrenceReschedule(
     studentId,
     sessionId,
     targetDay,
     startMinute,
     durationMinutes,
+    options,
   )
   if (!validated.ok) return validated
 
@@ -1915,7 +2349,10 @@ export function leaveLiveClassSessionWithoutCompleting(
 
 /**
  * Move this class occurrence only (weekly pattern unchanged).
- * Supports planned/prepared, live (R2), and missed (Phase 5 reschedule).
+ * Supports planned/prepared, live (R2), missed/cancelled.
+ * Missed/cancelled reopen as planned/prepared only when the new slot is still teachable;
+ * moving within the past keeps missed/cancelled (no fake upcoming).
+ * Completed classes cannot be moved — they stay taught history.
  */
 export function moveClassOccurrence(
   studentId: string,
@@ -1923,7 +2360,8 @@ export function moveClassOccurrence(
   targetDay: Date,
   startMinute: number,
   durationMinutes: number,
-): { ok: true; scheduledFor: string } | { ok: false; error: string } {
+  options?: ScheduleWriteOptions,
+): ScheduleMutationResult<{ scheduledFor: string }> {
   try {
     const students = getStudents()
     const student = students.find((row) => row.id === studentId)
@@ -1931,19 +2369,23 @@ export function moveClassOccurrence(
     const session = (student.scheduledClasses ?? []).find((row) => row.id === sessionId)
     if (!session) return { ok: false, error: 'Class session not found.' }
 
-    if (session.status === 'completed' || session.status === 'cancelled') {
-      return { ok: false, error: 'This class is already finished.' }
+    if (session.status === 'completed') {
+      return { ok: false, error: 'Completed classes can’t be moved. Leave them as taught history.' }
     }
+
     if (
       session.status !== 'planned' &&
       session.status !== 'prepared' &&
       session.status !== 'in_progress' &&
-      session.status !== 'missed'
+      session.status !== 'missed' &&
+      session.status !== 'cancelled'
     ) {
       return { ok: false, error: 'This class cannot be moved.' }
     }
 
-    const wasMissed = session.status === 'missed'
+    const previousStatus = session.status
+    const maybeReopenAsUpcoming =
+      previousStatus === 'missed' || previousStatus === 'cancelled'
 
     if (session.status === 'in_progress') {
       const left = leaveLiveClassSessionWithoutCompleting(studentId, sessionId)
@@ -1955,29 +2397,50 @@ export function moveClassOccurrence(
 
     const isOneOff = !refreshed.sourceSlotId?.trim()
     const result = isOneOff
-      ? updateOneOffClassSession(studentId, sessionId, targetDay, startMinute, durationMinutes)
-      : rescheduleSingleClassOccurrence(studentId, sessionId, targetDay, startMinute, durationMinutes)
+      ? updateOneOffClassSession(studentId, sessionId, targetDay, startMinute, durationMinutes, options)
+      : rescheduleSingleClassOccurrence(
+          studentId,
+          sessionId,
+          targetDay,
+          startMinute,
+          durationMinutes,
+          options,
+        )
 
     if (!result.ok) return result
 
-    if (wasMissed) {
+    // Missed/cancelled only become planned/prepared when the new slot is still teachable.
+    // Moving within the past must not create a fake “upcoming” class.
+    if (maybeReopenAsUpcoming) {
       const afterMove = getStudents().find((row) => row.id === studentId)
       const row = (afterMove?.scheduledClasses ?? []).find((s) => s.id === sessionId)
       if (afterMove && row) {
-        const nowIso = new Date().toISOString()
-        const nextStatus = statusAfterLeavingLive(row)
-        const nextSessions = sortClassesByDate(
-          (afterMove.scheduledClasses ?? [])
-            .map((s) =>
-              s.id === sessionId
-                ? { ...s, status: nextStatus, classStartedAt: undefined, classEndedAt: undefined, updatedAt: nowIso }
-                : s,
-            )
-            .map((s) => sanitizeClassSession(s))
-            .filter((s): s is StudentClassSession => !!s),
+        const reopenStatus = statusAfterLeavingLive(row)
+        const stillPastGrace = isSessionDueForMissed(
+          { ...row, status: reopenStatus },
+          Date.now(),
         )
-        saveStudent({ ...afterMove, scheduledClasses: nextSessions, updatedAt: nowIso })
-        notifyStudentLocalDataChanged(studentId)
+        if (!stillPastGrace) {
+          const nowIso = new Date().toISOString()
+          const nextSessions = sortClassesByDate(
+            (afterMove.scheduledClasses ?? [])
+              .map((s) =>
+                s.id === sessionId
+                  ? {
+                      ...s,
+                      status: reopenStatus,
+                      classStartedAt: undefined,
+                      classEndedAt: undefined,
+                      updatedAt: nowIso,
+                    }
+                  : s,
+              )
+              .map((s) => sanitizeClassSession(s))
+              .filter((s): s is StudentClassSession => !!s),
+          )
+          saveStudent({ ...afterMove, scheduledClasses: nextSessions, updatedAt: nowIso })
+          notifyStudentLocalDataChanged(studentId)
+        }
       }
     }
 
@@ -2022,8 +2485,7 @@ export function cancelClassOccurrence(
     }
 
     const slotId = session.sourceSlotId?.trim()
-    const when = new Date(session.scheduledFor)
-    const occurrenceDate = Number.isFinite(when.getTime()) ? localDateKey(when) : null
+    const occurrenceDate = occurrenceDateKeyForSession(session, studentId)
     const wasLive = session.status === 'in_progress'
     const nowIso = new Date().toISOString()
 
@@ -2065,6 +2527,58 @@ export function cancelClassOccurrence(
       return { ok: false, error: BROWSER_STORAGE_FULL_MESSAGE }
     }
     const msg = err instanceof Error ? err.message : 'Could not cancel class.'
+    if (/storage is full/i.test(msg)) return { ok: false, error: msg }
+    return { ok: false, error: msg }
+  }
+}
+
+/**
+ * Permanently delete this class occurrence (past or future, any status).
+ * For weekly-linked sessions, writes a `cancelled` slot exception so the
+ * generator does not recreate that day — the exception is a skip marker,
+ * not a visible cancelled class row.
+ * Live sessions leave without bookmark / completed before the row is removed.
+ */
+export function eraseClassOccurrence(
+  studentId: string,
+  sessionId: string,
+): { ok: true } | { ok: false; error: string } {
+  try {
+    const students = getStudents()
+    const idx = students.findIndex((row) => row.id === studentId)
+    if (idx < 0) return { ok: false, error: 'Student not found.' }
+    const student = students[idx]
+    const session = (student.scheduledClasses ?? []).find((row) => row.id === sessionId)
+    if (!session) return { ok: false, error: 'Class session not found.' }
+
+    const slotId = session.sourceSlotId?.trim()
+    const occurrenceDate = occurrenceDateKeyForSession(session, studentId)
+    const nowIso = new Date().toISOString()
+
+    const nextSessions = sortClassesByDate(
+      (student.scheduledClasses ?? [])
+        .filter((row) => row.id !== sessionId)
+        .map((row) => sanitizeClassSession(row))
+        .filter((row): row is StudentClassSession => !!row),
+    )
+
+    saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+
+    if (slotId && occurrenceDate) {
+      upsertWeeklySlotException({
+        slotId,
+        localDate: occurrenceDate,
+        type: 'cancelled',
+      })
+    }
+
+    notifyStudentLocalDataChanged(studentId)
+    return { ok: true }
+  } catch (err) {
+    if (isBrowserStorageQuotaError(err)) {
+      return { ok: false, error: BROWSER_STORAGE_FULL_MESSAGE }
+    }
+    const msg = err instanceof Error ? err.message : 'Could not erase class.'
     if (/storage is full/i.test(msg)) return { ok: false, error: msg }
     return { ok: false, error: msg }
   }
@@ -2249,52 +2763,76 @@ export function resetTeacherCalendar(): {
 function buildWeeklySlotFromInput(
   input: WeeklySlotAssignmentInput,
   existing?: WeeklySlotAssignment,
-): { ok: true; assignment: WeeklySlotAssignment } | { ok: false; error: string } {
+): ScheduleMutationResult<{ assignment: WeeklySlotAssignment }> {
   const student = getStudents().find((row) => row.id === input.studentId)
   if (!student) {
     return { ok: false, error: 'Student not found.' }
   }
-  if (isStudentOnBreak(student)) {
-    return { ok: false, error: 'This student is on break. Restore them before setting a weekly time.' }
+  if (!isStudentActive(student)) {
+    return { ok: false, error: inactiveRosterWeeklyError(student) }
   }
-  const dayOfWeek = Number(input.dayOfWeek)
-  const startMinute = Number(input.startMinute)
+  // Input from the calendar UI is always in the teacher’s device zone.
+  const deviceDayOfWeek = Number(input.dayOfWeek)
+  const deviceStartMinute = Number(input.startMinute)
   const durationMinutes = normalizeClassDurationMinutes(input.durationMinutes, 30)
-  if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+  if (!Number.isInteger(deviceDayOfWeek) || deviceDayOfWeek < 0 || deviceDayOfWeek > 6) {
     return { ok: false, error: 'Invalid day of week.' }
   }
-  if (!Number.isFinite(startMinute) || startMinute < 0 || startMinute > 23 * 60 + 30) {
+  if (!Number.isFinite(deviceStartMinute) || deviceStartMinute < 0 || deviceStartMinute > 23 * 60 + 30) {
     return { ok: false, error: 'Invalid start time.' }
   }
+  const snappedDeviceStart = Math.floor(deviceStartMinute / SLOT_MINUTES) * SLOT_MINUTES
+  const config = getTeacherWeeklyScheduleConfig()
+  const availability = evaluateTeachingAvailability({
+    dayOfWeek: deviceDayOfWeek,
+    startMinute: snappedDeviceStart,
+    durationMinutes,
+    workingDays: config.workingDays,
+    rangeStartMinute: config.startMinute,
+    rangeEndMinute: config.endMinute,
+    hoursError: 'Slot is outside your configured teaching time range.',
+  })
+  if (!availability.ok && input.allowOutsideTeachingAvailability !== true) {
+    return teachingAvailabilityFailure(availability)
+  }
+
+  const studentTz = resolveStudentTimeZone(student)
+  const converted = deviceWeeklyPatternToStudentZone({
+    dayOfWeek: deviceDayOfWeek,
+    startMinute: snappedDeviceStart,
+    studentTimeZone: studentTz,
+  })
+  if (!converted) {
+    return { ok: false, error: 'That local time does not exist in the student’s timezone (DST gap).' }
+  }
+
   const nowIso = new Date().toISOString()
   const assignment: WeeklySlotAssignment = {
     id: existing?.id ?? `slot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    dayOfWeek,
-    startMinute: Math.floor(startMinute / SLOT_MINUTES) * SLOT_MINUTES,
+    dayOfWeek: converted.dayOfWeek,
+    startMinute: Math.floor(converted.startMinute / SLOT_MINUTES) * SLOT_MINUTES,
     durationMinutes,
     studentId: input.studentId,
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
   }
-  const config = getTeacherWeeklyScheduleConfig()
-  if (!config.workingDays.includes(assignment.dayOfWeek)) {
-    return { ok: false, error: 'Unavailable that day.' }
-  }
-  const assignmentEnd = assignment.startMinute + assignment.durationMinutes
-  if (assignment.startMinute < config.startMinute || assignmentEnd > config.endMinute) {
-    return { ok: false, error: 'Slot is outside your configured teaching time range.' }
-  }
   return { ok: true, assignment }
 }
 
-function cancelFutureSessionsForSlot(slotId: string): void {
+/**
+ * Archive future planned/prepared sessions for a weekly slot before regenerating
+ * or removing the pattern. Keeps cancelled rows for past history (calendar range
+ * fetch already skips cancelled). Not the same as a one-click occurrence cancel.
+ */
+function removeFutureOpenSessionsForSlot(slotId: string): void {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const todayMs = today.getTime()
   const nowIso = new Date().toISOString()
   for (const student of getStudents()) {
+    const sessions = student.scheduledClasses ?? []
     let changed = false
-    const nextSessions = (student.scheduledClasses ?? []).map((session) => {
+    const nextSessions = sessions.map((session) => {
       if (session.sourceSlotId !== slotId) return session
       if (session.status !== 'planned' && session.status !== 'prepared') return session
       const t = new Date(session.scheduledFor).getTime()
@@ -2302,15 +2840,14 @@ function cancelFutureSessionsForSlot(slotId: string): void {
       changed = true
       return { ...session, status: 'cancelled' as const, updatedAt: nowIso }
     })
-    if (changed) {
-      saveStudent({
-        ...student,
-        scheduledClasses: sortClassesByDate(
-          nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
-        ),
-        updatedAt: nowIso,
-      })
-    }
+    if (!changed) continue
+    saveStudent({
+      ...student,
+      scheduledClasses: sortClassesByDate(
+        nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+      ),
+      updatedAt: nowIso,
+    })
   }
 }
 
@@ -2329,8 +2866,9 @@ function findActiveWeeklySlotCollision(
 
 export function upsertWeeklySlotAssignment(
   input: WeeklySlotAssignmentInput,
-): { ok: true; assignment: WeeklySlotAssignment } | { ok: false; error: string } {
+): ScheduleMutationResult<{ assignment: WeeklySlotAssignment }> {
   pruneOrphanWeeklySlots()
+  ensureWeeklySlotsAnchoredToStudentTz()
   const built = buildWeeklySlotFromInput(input)
   if (!built.ok) return built
   const assignment = built.assignment
@@ -2354,8 +2892,9 @@ export function upsertWeeklySlotAssignment(
 export function validateWeeklySlotUpdate(
   slotId: string,
   input: WeeklySlotAssignmentInput,
-): { ok: true; assignment: WeeklySlotAssignment } | { ok: false; error: string } {
+): ScheduleMutationResult<{ assignment: WeeklySlotAssignment }> {
   pruneOrphanWeeklySlots()
+  ensureWeeklySlotsAnchoredToStudentTz()
   const assignments = getWeeklySlotAssignments()
   const existing = assignments.find((assignment) => assignment.id === slotId)
   if (!existing) return { ok: false, error: 'Slot assignment not found.' }
@@ -2376,7 +2915,7 @@ export function validateWeeklySlotUpdate(
 export function updateWeeklySlotAssignment(
   slotId: string,
   input: WeeklySlotAssignmentInput,
-): { ok: true; assignment: WeeklySlotAssignment } | { ok: false; error: string } {
+): ScheduleMutationResult<{ assignment: WeeklySlotAssignment }> {
   const validated = validateWeeklySlotUpdate(slotId, input)
   if (!validated.ok) return validated
   const assignment = validated.assignment
@@ -2385,7 +2924,7 @@ export function updateWeeklySlotAssignment(
     .map((row) => (row.id === slotId ? assignment : row))
     .sort((a, b) => (a.dayOfWeek - b.dayOfWeek) || (a.startMinute - b.startMinute))
   saveWeeklySlotAssignments(next)
-  cancelFutureSessionsForSlot(slotId)
+  removeFutureOpenSessionsForSlot(slotId)
   generateScheduledClassesWindow(30)
   notifyStudentLocalDataChanged(input.studentId)
   return { ok: true, assignment }
@@ -2395,7 +2934,7 @@ export function removeWeeklySlotAssignment(slotId: string): { ok: true } | { ok:
   const assignments = getWeeklySlotAssignments()
   const next = assignments.filter((assignment) => assignment.id !== slotId)
   if (next.length === assignments.length) return { ok: false, error: 'Slot assignment not found.' }
-  cancelFutureSessionsForSlot(slotId)
+  removeFutureOpenSessionsForSlot(slotId)
   removeWeeklySlotExceptionsForSlot(slotId)
   saveWeeklySlotAssignments(next)
   generateScheduledClassesWindow(30)
@@ -2408,7 +2947,7 @@ export function removeWeeklySlotsForStudent(studentId: string): number {
   const removedSlots = assignments.filter((assignment) => assignment.studentId === studentId)
   if (removedSlots.length === 0) return 0
   for (const slot of removedSlots) {
-    cancelFutureSessionsForSlot(slot.id)
+    removeFutureOpenSessionsForSlot(slot.id)
     removeWeeklySlotExceptionsForSlot(slot.id)
   }
   const next = assignments.filter((assignment) => assignment.studentId !== studentId)
@@ -2417,18 +2956,12 @@ export function removeWeeklySlotsForStudent(studentId: string): number {
   return removedSlots.length
 }
 
-/** Put a student on break: hide from roster, free weekly times, cancel future planned classes. */
-export function putStudentOnBreak(studentId: string): { ok: true } | { ok: false; error: string } {
-  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
-  const students = getStudents()
-  const idx = students.findIndex((row) => row.id === studentId)
-  if (idx < 0) return { ok: false, error: 'Student not found.' }
-  const student = students[idx]
-  if (isStudentOnBreak(student)) return { ok: true }
-
-  removeWeeklySlotsForStudent(studentId)
-
-  const nowIso = new Date().toISOString()
+/** Cancel upcoming planned/prepared classes and free weekly times for a student leaving the active roster. */
+function clearUpcomingScheduleForInactiveStudent(
+  student: StudentRecord,
+  nowIso: string,
+): StudentClassSession[] {
+  removeWeeklySlotsForStudent(student.id)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const todayMs = today.getTime()
@@ -2438,30 +2971,78 @@ export function putStudentOnBreak(studentId: string): { ok: true } | { ok: false
     if (!Number.isFinite(t) || t < todayMs) return session
     return { ...session, status: 'cancelled' as const, updatedAt: nowIso }
   })
+  return sortClassesByDate(
+    nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+  )
+}
 
+/** Put a student on break: hide from main roster, free weekly times, cancel future planned classes. */
+export function putStudentOnBreak(studentId: string): { ok: true } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  if (isStudentOnBreak(student)) return { ok: true }
+  if (isStudentFormer(student)) {
+    return { ok: false, error: 'This student is former. Restore them before putting them on break.' }
+  }
+
+  const nowIso = new Date().toISOString()
+  const { formerAt: _clearedFormer, ...rest } = student
   saveStudent({
-    ...student,
+    ...rest,
     rosterStatus: 'on_break',
     onBreakAt: nowIso,
-    scheduledClasses: sortClassesByDate(
-      nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
-    ),
+    scheduledClasses: clearUpcomingScheduleForInactiveStudent(student, nowIso),
     updatedAt: nowIso,
   })
   notifyStudentLocalDataChanged(studentId)
   return { ok: true }
 }
 
-/** Restore a student from on break to the active roster. */
+/**
+ * Move a student to former: off schedule + everyday lists, history kept.
+ * Works from active or on break.
+ */
+export function markStudentFormer(studentId: string): { ok: true } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  if (isStudentFormer(student)) return { ok: true }
+
+  const nowIso = new Date().toISOString()
+  const alreadyInactive = isStudentOnBreak(student)
+  const { onBreakAt: _clearedBreak, ...rest } = student
+  saveStudent({
+    ...rest,
+    rosterStatus: 'former',
+    formerAt: nowIso,
+    scheduledClasses: alreadyInactive
+      ? sortClassesByDate(
+          (student.scheduledClasses ?? [])
+            .map((s) => sanitizeClassSession(s))
+            .filter((s): s is StudentClassSession => !!s),
+        )
+      : clearUpcomingScheduleForInactiveStudent(student, nowIso),
+    updatedAt: nowIso,
+  })
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true }
+}
+
+/** Restore a student from on break or former to the active roster. */
 export function restoreStudentFromBreak(studentId: string): { ok: true } | { ok: false; error: string } {
   if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
   const students = getStudents()
   const idx = students.findIndex((row) => row.id === studentId)
   if (idx < 0) return { ok: false, error: 'Student not found.' }
   const student = students[idx]
-  if (!isStudentOnBreak(student)) return { ok: true }
+  if (isStudentActive(student)) return { ok: true }
 
-  const { onBreakAt: _cleared, ...rest } = student
+  const { onBreakAt: _clearedBreak, formerAt: _clearedFormer, ...rest } = student
   saveStudent({
     ...rest,
     rosterStatus: 'active',
@@ -2469,6 +3050,382 @@ export function restoreStudentFromBreak(studentId: string): { ok: true } | { ok:
   })
   notifyStudentLocalDataChanged(studentId)
   return { ok: true }
+}
+
+/** Set the student’s IANA timezone (secondary clock + weekly slot anchor). */
+export function updateStudentTimeZone(
+  studentId: string,
+  timeZone: string,
+): { ok: true; timeZone: string } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const trimmed = timeZone.trim()
+  if (!isValidIanaTimeZone(trimmed)) {
+    return { ok: false, error: 'Choose a valid timezone.' }
+  }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const previous = resolveStudentTimeZone(student)
+  saveStudent({
+    ...student,
+    timeZone: trimmed,
+    updatedAt: new Date().toISOString(),
+  })
+  // Re-express weekly slots in the new zone from existing absolute session times when possible.
+  if (previous !== trimmed) {
+    const config = getTeacherWeeklyScheduleConfig()
+    if (config.slotTimesAnchoredToStudentTz) {
+      const assignments = getWeeklySlotAssignments()
+      const nowMs = Date.now()
+      let changed = false
+      const next = assignments.map((slot) => {
+        if (slot.studentId !== studentId) return slot
+        const future = (student.scheduledClasses ?? [])
+          .filter((session) => {
+            if (session.sourceSlotId !== slot.id) return false
+            if (session.status === 'cancelled') return false
+            const t = new Date(session.scheduledFor).getTime()
+            return Number.isFinite(t) && t >= nowMs - 24 * 60 * 60 * 1000
+          })
+          .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
+        const wall = future[0] ? wallClockInZone(future[0].scheduledFor, trimmed) : null
+        if (!wall) return slot
+        changed = true
+        return {
+          ...slot,
+          dayOfWeek: wall.dayOfWeek,
+          startMinute: Math.floor(wall.startMinute / SLOT_MINUTES) * SLOT_MINUTES,
+          updatedAt: new Date().toISOString(),
+        }
+      })
+      if (changed) saveWeeklySlotAssignments(next)
+    }
+    generateScheduledClassesWindow(30)
+  }
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, timeZone: trimmed }
+}
+
+/** Save how this student pays. Does not create an invoice. */
+export function updateStudentPaymentAgreement(
+  studentId: string,
+  patch: StudentPaymentAgreementPatch,
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const applied = applyPaymentAgreementPatch(student.paymentAgreement, patch)
+  if (!applied.ok) return applied
+  if (paymentAgreementUnchanged(student.paymentAgreement, applied.agreement)) {
+    return { ok: true, changed: false }
+  }
+  saveStudent({
+    ...student,
+    paymentAgreement: applied.agreement,
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
+}
+
+export type StartStudentPaymentDraftInput = { kind: 'month'; monthKey: string }
+
+/**
+ * Start or replace one open month draft. Private students only.
+ * Does not freeze a rate or mark classes covered. Refuses an empty class set.
+ */
+export function startStudentPaymentDraft(
+  studentId: string,
+  input: StartStudentPaymentDraftInput,
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const agreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+  if (!agreement.onParentInvoices) {
+    return { ok: false, error: 'School students are not on parent invoices.' }
+  }
+
+  const kind: StudentPaymentDraftKind = 'month'
+  const monthKey = normalizeBillingMonth(input.monthKey)
+  if (!monthKey) {
+    return { ok: false, error: 'Use a month like 2026-12.' }
+  }
+
+  const end = endOfBillingMonthDate(monthKey)
+  if (end) generateScheduledClassesWindow(daysAheadToCover(end))
+
+  const refreshed = getStudents().find((row) => row.id === studentId)
+  if (!refreshed) return { ok: false, error: 'Student not found.' }
+
+  const coveredClassIds = coveredClassIdsFromInvoices(
+    resolveStudentPaymentInvoices(refreshed.paymentInvoices),
+  )
+  const candidateIds = listPaymentDraftCandidateClassIds({
+    kind,
+    monthKey,
+    onParentInvoices: true,
+    timeZone: resolveStudentTimeZone(refreshed),
+    classes: refreshed.scheduledClasses ?? [],
+    coveredClassIds,
+  })
+  if (candidateIds.length === 0) {
+    return {
+      ok: false,
+      error: 'No classes on that month to draft.',
+    }
+  }
+
+  const previous = resolveStudentPaymentDraft(refreshed.paymentDraft)
+  const nextView = {
+    kind,
+    monthKey,
+    waivedClassIds: [] as string[],
+    updatedAt: new Date().toISOString(),
+  }
+  const next = paymentDraftForSave(nextView)
+  const same =
+    previous &&
+    previous.kind === nextView.kind &&
+    previous.monthKey === nextView.monthKey &&
+    previous.waivedClassIds.length === 0
+  if (same) return { ok: true, changed: false }
+
+  saveStudent({
+    ...refreshed,
+    paymentDraft: next,
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
+}
+
+/**
+ * Lazy advance draft: when Payments opens inside the look-ahead window and there
+ * is no draft yet, start next month (or current month if a few days late).
+ * Quiet no-op when outside the window, school, or no classes that month.
+ */
+export function ensureNextMonthPaymentDraft(
+  studentId: string,
+  now: Date = new Date(),
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const student = students.find((row) => row.id === studentId)
+  if (!student) return { ok: false, error: 'Student not found.' }
+  const agreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+  if (!agreement.onParentInvoices) return { ok: true, changed: false }
+  if (resolveStudentPaymentDraft(student.paymentDraft)) return { ok: true, changed: false }
+
+  const monthKey = nextMonthDraftTargetKey(resolveStudentTimeZone(student), now)
+  if (!monthKey) return { ok: true, changed: false }
+
+  const started = startStudentPaymentDraft(studentId, { kind: 'month', monthKey })
+  if (!started.ok) {
+    // Empty month / break — not an error for auto-ensure.
+    if (started.error === 'No classes on that month to draft.') {
+      return { ok: true, changed: false }
+    }
+    return started
+  }
+  return started
+}
+
+/** Take a class off the open draft, or put it back. Does not settle the class. */
+export function setStudentPaymentDraftClassWaived(
+  studentId: string,
+  classId: string,
+  waived: boolean,
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const id = typeof classId === 'string' ? classId.trim() : ''
+  if (!id) return { ok: false, error: 'Class not found.' }
+
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const agreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+  if (!agreement.onParentInvoices) {
+    return { ok: false, error: 'School students are not on parent invoices.' }
+  }
+  const current = resolveStudentPaymentDraft(student.paymentDraft)
+  if (!current) return { ok: false, error: 'No draft to edit.' }
+
+  const nextView = withClassWaived(current, id, waived)
+  if (
+    nextView.waivedClassIds.length === current.waivedClassIds.length &&
+    nextView.waivedClassIds.every((row, i) => row === current.waivedClassIds[i])
+  ) {
+    return { ok: true, changed: false }
+  }
+
+  saveStudent({
+    ...student,
+    paymentDraft: paymentDraftForSave(nextView),
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
+}
+
+/** Remove the open draft. Does not change settlement or class status. */
+export function discardStudentPaymentDraft(
+  studentId: string,
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  if (!student.paymentDraft) return { ok: true, changed: false }
+
+  const { paymentDraft: _removed, ...rest } = student
+  saveStudent({
+    ...rest,
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
+}
+
+export type SendStudentPaymentInvoiceInput = {
+  number: string
+  teacherName: string
+  teacherEmail: string
+  fxRate: number
+  fxRateDate: string
+  signatureAssetPath?: string | null
+  alipayQrAssetPath?: string | null
+  sentAt?: string
+}
+
+/**
+ * Freeze the open draft into a sent invoice. Clears the draft.
+ * Caller must allocate the number and fetch FX before calling — a failed FX must not reach here.
+ */
+export function sendStudentPaymentInvoice(
+  studentId: string,
+  input: SendStudentPaymentInvoiceInput,
+): { ok: true; invoice: StudentPaymentInvoice } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const agreement = resolveStudentPaymentAgreement(student.paymentAgreement)
+  if (!agreement.onParentInvoices) {
+    return { ok: false, error: 'School students are not on parent invoices.' }
+  }
+  const draftRecord = resolveStudentPaymentDraft(student.paymentDraft)
+  if (!draftRecord) return { ok: false, error: 'No draft to send.' }
+
+  const invoices = resolveStudentPaymentInvoices(student.paymentInvoices)
+  const coveredClassIds = coveredClassIdsFromInvoices(invoices)
+  const draftBuilt = buildPaymentDraftView({
+    onParentInvoices: true,
+    draft: draftRecord,
+    rateUsdCents: agreement.rateUsdCents,
+    timeZone: resolveStudentTimeZone(student),
+    classes: student.scheduledClasses ?? [],
+    coveredClassIds,
+  })
+  if (!draftBuilt) return { ok: false, error: 'No draft to send.' }
+  if (draftBuilt.totalUsdCents === null) {
+    return { ok: false, error: 'Set a USD rate before issuing.' }
+  }
+
+  const frozen = freezePaymentDraftToInvoice({
+    draft: draftBuilt,
+    number: input.number,
+    studentName: student.name,
+    teacherName: input.teacherName,
+    teacherEmail: input.teacherEmail,
+    payCurrency: agreement.payCurrency,
+    fxRate: input.fxRate,
+    fxRateDate: input.fxRateDate,
+    sentAt: input.sentAt,
+    signatureAssetPath: input.signatureAssetPath,
+    alipayQrAssetPath: input.alipayQrAssetPath,
+  })
+  if (!frozen.ok) return frozen
+
+  const { paymentDraft: _removed, ...rest } = student
+  saveStudent({
+    ...rest,
+    paymentInvoices: [...invoices, frozen.invoice],
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, invoice: frozen.invoice }
+}
+
+export function markStudentPaymentInvoicePaid(
+  studentId: string,
+  invoiceNumber: string,
+  input: { paidAt: string; amountReceivedMinor: number },
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const number = invoiceNumber.trim()
+  if (!number) return { ok: false, error: 'Invoice not found.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const invoices = resolveStudentPaymentInvoices(student.paymentInvoices)
+  const targetIdx = invoices.findIndex((row) => row.number === number)
+  if (targetIdx < 0) return { ok: false, error: 'Invoice not found.' }
+  const marked = markPaymentInvoicePaid(invoices[targetIdx]!, input)
+  if (!marked.ok) return marked
+  const next = [...invoices]
+  next[targetIdx] = marked.invoice
+  saveStudent({
+    ...student,
+    paymentInvoices: next,
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
+}
+
+/** Remove an unpaid invoice. Number is not reused; classes become billable again. */
+export function deleteStudentPaymentInvoice(
+  studentId: string,
+  invoiceNumber: string,
+): { ok: true; changed: boolean } | { ok: false; error: string } {
+  if (typeof window === 'undefined') return { ok: false, error: 'Not available.' }
+  const number = invoiceNumber.trim()
+  if (!number) return { ok: false, error: 'Invoice not found.' }
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const invoices = resolveStudentPaymentInvoices(student.paymentInvoices)
+  const targetIdx = invoices.findIndex((row) => row.number === number)
+  if (targetIdx < 0) return { ok: false, error: 'Invoice not found.' }
+  const allowed = canDeletePaymentInvoice(invoices[targetIdx]!)
+  if (!allowed.ok) return allowed
+  const next = invoices.filter((_, i) => i !== targetIdx)
+  if (next.length === invoices.length) return { ok: true, changed: false }
+  saveStudent({
+    ...student,
+    paymentInvoices: next,
+    updatedAt: new Date().toISOString(),
+  })
+  flushStudentRecordsToDisk()
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, changed: true }
 }
 
 export function getStudentScheduledClasses(studentId: string): StudentClassSession[] {
@@ -2486,6 +3443,8 @@ export interface TodaysClassSessionRow {
   studentId: string
   studentName: string
   session: StudentClassSession
+  /** IANA zone for dual-time secondary labels (defaults resolved at read time). */
+  studentTimeZone?: string
 }
 
 /** Day timeline row — every status, with avatar for the dashboard clock. */
@@ -2493,7 +3452,7 @@ export interface DashboardDaySessionRow extends TodaysClassSessionRow {
   avatarUrl?: string
 }
 
-export type DashboardOffDayLeftoverKind = 'missed' | 'needs_recap'
+export type DashboardOffDayLeftoverKind = 'missed'
 
 export interface DashboardOffDayLeftover extends DashboardDaySessionRow {
   kind: DashboardOffDayLeftoverKind
@@ -2519,8 +3478,7 @@ export function getTodaysClassSessionsForTeacher(day: Date = new Date()): Todays
  * this local day — including completed, missed, and cancelled.
  */
 export function getDashboardDaySessions(day: Date = new Date()): DashboardDaySessionRow[] {
-  pruneOrphanWeeklySlots()
-  generateScheduledClassesWindow(30)
+  generateScheduledClassesWindow(daysAheadToCover(day))
   const { startMs, endMs } = getLocalDayBoundsMs(day)
   const out: DashboardDaySessionRow[] = []
   for (const row of getActiveStudents()) {
@@ -2538,6 +3496,7 @@ export function getDashboardDaySessions(day: Date = new Date()): DashboardDaySes
         studentName,
         session,
         avatarUrl: row.avatarUrl,
+        studentTimeZone: resolveStudentTimeZone(row),
       })
     }
   }
@@ -2555,10 +3514,10 @@ export function getDashboardDaySessions(day: Date = new Date()): DashboardDaySes
 export function getClassSessionsForDateRange(
   start: Date,
   end: Date,
-  options?: { daysAhead?: number },
+  options?: { daysAhead?: number; includeClosedStatuses?: boolean },
 ): TodaysClassSessionRow[] {
-  pruneOrphanWeeklySlots()
-  generateScheduledClassesWindow(options?.daysAhead ?? 30)
+  generateScheduledClassesWindow(options?.daysAhead ?? daysAheadToCover(end))
+  const includeClosed = options?.includeClosedStatuses === true
   const startMs = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime()
   const endMs = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1, 0, 0, 0, 0).getTime()
   const out: TodaysClassSessionRow[] = []
@@ -2569,10 +3528,20 @@ export function getClassSessionsForDateRange(
         .filter((session): session is StudentClassSession => !!session),
     )
     for (const session of sessions) {
-      if (session.status === 'completed' || session.status === 'cancelled') continue
+      if (
+        !includeClosed &&
+        (session.status === 'completed' || session.status === 'cancelled')
+      ) {
+        continue
+      }
       const t = new Date(session.scheduledFor).getTime()
       if (!Number.isFinite(t) || t < startMs || t >= endMs) continue
-      out.push({ studentId: row.id, studentName: row.name.trim() || 'Student', session })
+      out.push({
+        studentId: row.id,
+        studentName: row.name.trim() || 'Student',
+        session,
+        studentTimeZone: resolveStudentTimeZone(row),
+      })
     }
   }
   out.sort((a, b) => new Date(a.session.scheduledFor).getTime() - new Date(b.session.scheduledFor).getTime())
@@ -2589,7 +3558,6 @@ function classDayAnchorMs(session: StudentClassSession): number | null {
 
 /** Completed classes that belong to this local calendar day (for Dashboard “Done”). */
 export function getTodaysCompletedClassSessionsForTeacher(day: Date = new Date()): TodaysClassSessionRow[] {
-  pruneOrphanWeeklySlots()
   generateScheduledClassesWindow(30)
   const { startMs, endMs } = getLocalDayBoundsMs(day)
   const out: TodaysClassSessionRow[] = []
@@ -2601,7 +3569,12 @@ export function getTodaysCompletedClassSessionsForTeacher(day: Date = new Date()
       if (session.status !== 'completed') continue
       const anchor = classDayAnchorMs(session)
       if (anchor == null || anchor < startMs || anchor >= endMs) continue
-      out.push({ studentId: row.id, studentName: row.name.trim() || 'Student', session })
+      out.push({
+        studentId: row.id,
+        studentName: row.name.trim() || 'Student',
+        session,
+        studentTimeZone: resolveStudentTimeZone(row),
+      })
     }
   }
   out.sort((a, b) => {
@@ -2634,7 +3607,6 @@ const DASHBOARD_RECAP_LOOKBACK_DAYS = 7
  * Recaps: last 7 local days. Prep: planned on today or tomorrow. Missed: any open missed.
  */
 export function getDashboardStillOpenItems(nowMs: number = Date.now()): DashboardStillOpenItem[] {
-  pruneOrphanWeeklySlots()
   generateScheduledClassesWindow(30)
   const now = new Date(nowMs)
   const todayBounds = getLocalDayBoundsMs(now)
@@ -2691,21 +3663,17 @@ export function getDashboardStillOpenItems(nowMs: number = Date.now()): Dashboar
 const DASHBOARD_MISSED_LOOKBACK_DAYS = 14
 
 /**
- * Leftovers that are not on the selected day’s clock: recent missed starts elsewhere,
- * and completed classes from other days that still need a recap (last 7 days).
+ * Leftovers that are not on the selected day’s clock: recent missed starts elsewhere.
+ * Post-class note nags are intentionally omitted from the dashboard for now.
  */
 export function getDashboardOffDayLeftovers(
   selectedDay: Date,
   nowMs: number = Date.now(),
 ): DashboardOffDayLeftover[] {
-  pruneOrphanWeeklySlots()
   generateScheduledClassesWindow(30)
   const selectedBounds = getLocalDayBoundsMs(selectedDay)
   const now = new Date(nowMs)
   const todayBounds = getLocalDayBoundsMs(now)
-  const recapStartMs = getLocalDayBoundsMs(
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DASHBOARD_RECAP_LOOKBACK_DAYS - 1)),
-  ).startMs
   const missedStartMs = getLocalDayBoundsMs(
     new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DASHBOARD_MISSED_LOOKBACK_DAYS - 1)),
   ).startMs
@@ -2717,43 +3685,22 @@ export function getDashboardOffDayLeftovers(
       .map((session) => sanitizeClassSession(session))
       .filter((session): session is StudentClassSession => !!session)
     for (const session of sessions) {
-      if (session.status === 'missed') {
-        const t = new Date(session.scheduledFor).getTime()
-        if (!Number.isFinite(t)) continue
-        if (t >= selectedBounds.startMs && t < selectedBounds.endMs) continue
-        if (t < missedStartMs || t >= todayBounds.endMs) continue
-        out.push({
-          kind: 'missed',
-          studentId: row.id,
-          studentName,
-          session,
-          avatarUrl: row.avatarUrl,
-        })
-        continue
-      }
-      if (sessionNeedsPostClassRecap(session)) {
-        const anchor = classDayAnchorMs(session)
-        if (anchor == null) continue
-        if (anchor >= selectedBounds.startMs && anchor < selectedBounds.endMs) continue
-        if (anchor < recapStartMs || anchor >= todayBounds.endMs) continue
-        out.push({
-          kind: 'needs_recap',
-          studentId: row.id,
-          studentName,
-          session,
-          avatarUrl: row.avatarUrl,
-        })
-      }
+      if (session.status !== 'missed') continue
+      const t = new Date(session.scheduledFor).getTime()
+      if (!Number.isFinite(t)) continue
+      if (t >= selectedBounds.startMs && t < selectedBounds.endMs) continue
+      if (t < missedStartMs || t >= todayBounds.endMs) continue
+      out.push({
+        kind: 'missed',
+        studentId: row.id,
+        studentName,
+        session,
+        avatarUrl: row.avatarUrl,
+      })
     }
   }
 
-  const kindRank: Record<DashboardOffDayLeftoverKind, number> = {
-    missed: 0,
-    needs_recap: 1,
-  }
   out.sort((a, b) => {
-    const kr = kindRank[a.kind] - kindRank[b.kind]
-    if (kr !== 0) return kr
     const aMs = classDayAnchorMs(a.session) ?? new Date(a.session.scheduledFor).getTime()
     const bMs = classDayAnchorMs(b.session) ?? new Date(b.session.scheduledFor).getTime()
     return aMs - bMs
@@ -3909,57 +4856,76 @@ export function getLastStoppedCarryLine(
 
 export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: true } {
   if (typeof window === 'undefined') return { ok: true }
-  const windowDays = Math.max(1, Math.min(90, Math.floor(daysAhead || 30)))
+  ensureWeeklySlotsAnchoredToStudentTz()
+  const windowDays = Math.max(1, Math.min(CLASS_GENERATION_MAX_DAYS, Math.floor(daysAhead || 30)))
   const assignments = getWeeklySlotAssignments()
   if (assignments.length === 0) return { ok: true }
 
   const students = getActiveStudents()
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const horizon = new Date(today)
-  horizon.setDate(horizon.getDate() + windowDays)
-  const dayCursor = new Date(today)
-
+  const studentsById = new Map(students.map((row) => [row.id, row]))
+  const todayStart = new Date()
+  todayStart.setHours(0, 0, 0, 0)
+  const todayStartMs = todayStart.getTime()
+  const horizonMs = todayStartMs + windowDays * 24 * 60 * 60 * 1000
   const generatedByStudent = new Map<string, StudentClassSession[]>()
-  while (dayCursor < horizon) {
-    const day = dayCursor.getDay()
-    const dayAssignments = assignments.filter((slot) => slot.dayOfWeek === day)
-    for (const slot of dayAssignments) {
-      const student = students.find((row) => row.id === slot.studentId)
-      if (!student) continue
-      const occurrenceDate = localDateKey(dayCursor)
-      const exception = getWeeklySlotExceptions().find(
-        (row) => row.slotId === slot.id && row.localDate === occurrenceDate,
-      )
-      if (exception) continue
-      const scheduledFor = isoForSlotDate(dayCursor, slot.startMinute)
-      const existing = (student.scheduledClasses ?? []).find(
-        (session) => session.sourceSlotId === slot.id && new Date(session.scheduledFor).toISOString() === new Date(scheduledFor).toISOString(),
-      )
-      if (existing) continue
-      const nowIso = new Date().toISOString()
-      const generated: StudentClassSession = {
-        id: `class-${slot.id}-${scheduledFor.slice(0, 10)}`,
-        sourceSlotId: slot.id,
-        title: `${student.name} class`,
-        scheduledFor,
-        durationMin: slot.durationMinutes,
-        status: 'planned',
-        goals: [],
-        activities: [],
-        plannedVocabulary: [],
-        introducedWords: [],
-        practicedWords: [],
-        reviewedWords: [],
-        learnedWords: [],
-        vocabularyReviewPlan: [],
-        practiceItems: [],
-        createdAt: nowIso,
-        updatedAt: nowIso,
+  const exceptions = getWeeklySlotExceptions()
+
+  for (const slot of assignments) {
+    const student = studentsById.get(slot.studentId)
+    if (!student) continue
+    const studentTz = resolveStudentTimeZone(student)
+    let ymd = zonedDateKeyToday(studentTz)
+    for (let i = 0; i <= windowDays + 2; i += 1) {
+      if (!ymd) break
+      const dow = dayOfWeekForDateKey(ymd, studentTz)
+      if (dow === slot.dayOfWeek) {
+        const exception = exceptions.find((row) => row.slotId === slot.id && row.localDate === ymd)
+        if (!exception) {
+          const scheduledFor = isoFromZonedWallClock({
+            timeZone: studentTz,
+            ymd,
+            startMinute: slot.startMinute,
+          })
+          if (scheduledFor) {
+            const startMs = new Date(scheduledFor).getTime()
+            if (Number.isFinite(startMs) && startMs >= todayStartMs && startMs < horizonMs) {
+              const existing = (student.scheduledClasses ?? []).find(
+                (session) =>
+                  session.sourceSlotId === slot.id &&
+                  new Date(session.scheduledFor).toISOString() === new Date(scheduledFor).toISOString(),
+              )
+              if (!existing) {
+                const nowIso = new Date().toISOString()
+                const generated: StudentClassSession = {
+                  id: `class-${slot.id}-${ymd}`,
+                  sourceSlotId: slot.id,
+                  title: `${student.name} class`,
+                  scheduledFor,
+                  durationMin: slot.durationMinutes,
+                  status: 'planned',
+                  goals: [],
+                  activities: [],
+                  plannedVocabulary: [],
+                  introducedWords: [],
+                  practicedWords: [],
+                  reviewedWords: [],
+                  learnedWords: [],
+                  vocabularyReviewPlan: [],
+                  practiceItems: [],
+                  createdAt: nowIso,
+                  updatedAt: nowIso,
+                }
+                generatedByStudent.set(slot.studentId, [
+                  ...(generatedByStudent.get(slot.studentId) ?? []),
+                  generated,
+                ])
+              }
+            }
+          }
+        }
       }
-      generatedByStudent.set(slot.studentId, [...(generatedByStudent.get(slot.studentId) ?? []), generated])
+      ymd = addDaysToDateKey(ymd, 1)
     }
-    dayCursor.setDate(dayCursor.getDate() + 1)
   }
 
   if (generatedByStudent.size === 0) return { ok: true }
@@ -4089,18 +5055,17 @@ export function seedStudentWordReviewFromSignals(
   return { ok: true, count: seeded.length }
 }
 
-export function applyWordReviewToNextClass(
+/** Copies an explicit word list onto the next / live class as planned vocabulary. */
+export function applyPlannedVocabularyToNextClass(
   studentId: string,
-  savedWordEntries?: unknown[],
+  words: string[],
 ): { ok: true; wordCount: number } | { ok: false; error: string } {
   const students = getStudents()
   const idx = students.findIndex((row) => row.id === studentId)
   if (idx < 0) return { ok: false, error: 'Student not found.' }
   const student = students[idx]
-  const viewResult = getStudentWordReviewView(studentId, savedWordEntries)
-  if ('error' in viewResult) return { ok: false, error: viewResult.error }
-  const words = viewResult.needsPractice.map((row) => row.word)
-  if (!words.length) return { ok: false, error: 'Add at least one word that needs practice first.' }
+  const planned = dedupeTrimmed(words)
+  if (!planned.length) return { ok: false, error: 'Add at least one word that needs practice first.' }
 
   const sessions = sortClassesByDate(
     (student.scheduledClasses ?? [])
@@ -4113,7 +5078,7 @@ export function applyWordReviewToNextClass(
   const nowIso = new Date().toISOString()
   const nextSessions = sessions.map((session) =>
     session.id === target.id
-      ? { ...session, plannedVocabulary: dedupeTrimmed(words), updatedAt: nowIso }
+      ? { ...session, plannedVocabulary: planned, updatedAt: nowIso }
       : session,
   )
   saveStudent({
@@ -4121,7 +5086,19 @@ export function applyWordReviewToNextClass(
     scheduledClasses: nextSessions,
     updatedAt: nowIso,
   })
-  return { ok: true, wordCount: words.length }
+  return { ok: true, wordCount: planned.length }
+}
+
+export function applyWordReviewToNextClass(
+  studentId: string,
+  savedWordEntries?: unknown[],
+): { ok: true; wordCount: number } | { ok: false; error: string } {
+  const viewResult = getStudentWordReviewView(studentId, savedWordEntries)
+  if ('error' in viewResult) return { ok: false, error: viewResult.error }
+  return applyPlannedVocabularyToNextClass(
+    studentId,
+    viewResult.needsPractice.map((row) => row.word),
+  )
 }
 
 export function buildStudentClassPrepContext(
@@ -4470,6 +5447,117 @@ export function updateStudentCurriculumBookStart(
   return { ok: true }
 }
 
+/**
+ * Pin where the next class / Prepare open lands from the current PDF page.
+ * Writes `bookPlaces` (and curriculum start + spotlight when a lesson piece matches).
+ * Also revises the newest completed class `bookmarkAtEnd` when one exists, so Last-time
+ * lines stay aligned with the resume point.
+ */
+export function setStudentNextClassStartAtPdfPage(
+  studentId: string,
+  input: { bookId: string; unitId: string; pdfPage: number },
+  library: BookLibraryPayload | null,
+): { ok: true; mappedPage: number | null } | { ok: false; error: string } {
+  const bookId = input.bookId.trim()
+  const unitId = input.unitId.trim()
+  const pdfPage = Math.floor(Number(input.pdfPage))
+  if (!bookId || !unitId || !Number.isFinite(pdfPage) || pdfPage < 1) {
+    return { ok: false, error: 'Open a book page first.' }
+  }
+  if (!library?.books?.length) {
+    return { ok: false, error: 'Load the book library before setting a reading place.' }
+  }
+  const book = library.books.find((b) => b.id === bookId) ?? null
+  const unit = book?.units.find((u) => u.id === unitId) ?? null
+  if (!book || !unit) {
+    return { ok: false, error: 'That book or unit is not in the library.' }
+  }
+
+  const section =
+    resolveStudentSectionAtPdfPage(studentId, library, bookId, unitId, pdfPage) ??
+    getStudentSectionOptions(studentId, library).find((o) => o.bookId === bookId && o.unitId === unitId) ??
+    null
+
+  const mappedLabel = mapPdfPageToDisplayLabel(pdfPage, book, unit, null, 'mapped')
+  const mappedFromLabel = (() => {
+    const n = Number(mappedLabel)
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null
+  })()
+  const mappedPage =
+    mappedFromLabel ??
+    (typeof section?.startPageHint === 'number' && section.startPageHint >= 1
+      ? Math.floor(section.startPageHint)
+      : null)
+
+  if (section) {
+    const result = updateStudentCurriculumBookStart(
+      studentId,
+      {
+        bookId,
+        sectionId: section.id,
+        mappedPage: mappedPage ?? undefined,
+        pdfPage,
+      },
+      library,
+    )
+    if (!result.ok) return result
+  } else {
+    saveStudentBookPlace(studentId, { bookId, unitId, pdfPage })
+    notifyStudentLocalDataChanged(studentId)
+  }
+
+  reviseLatestCompletedClassBookmarkAtEnd(studentId, { bookId, unitId, pdfPage })
+  return { ok: true, mappedPage }
+}
+
+/** Align the newest completed class bookmark with an explicit next-start pin. */
+function reviseLatestCompletedClassBookmarkAtEnd(
+  studentId: string,
+  bookmark: { bookId: string; unitId: string; pdfPage: number },
+): void {
+  const students = getStudents()
+  const idx = students.findIndex((s) => s.id === studentId)
+  if (idx < 0) return
+  const prev = students[idx]!
+  const sessions = prev.scheduledClasses ?? []
+  let bestIndex = -1
+  let bestMs = Number.NEGATIVE_INFINITY
+  for (let i = 0; i < sessions.length; i++) {
+    const session = sessions[i]!
+    if (session.status !== 'completed') continue
+    const ms = Date.parse(session.classEndedAt ?? session.updatedAt ?? '')
+    if (!Number.isFinite(ms) || ms < bestMs) continue
+    bestMs = ms
+    bestIndex = i
+  }
+  if (bestIndex < 0) return
+  const sanitized = sanitizeBookmarkAtEnd({
+    bookId: bookmark.bookId,
+    unitId: bookmark.unitId,
+    pdfPage: bookmark.pdfPage,
+  })
+  if (!sanitized) return
+  const current = sessions[bestIndex]!.bookmarkAtEnd
+  if (
+    current &&
+    current.bookId === sanitized.bookId &&
+    current.pdfPage === sanitized.pdfPage &&
+    (current.unitId?.trim() || '') === (sanitized.unitId?.trim() || '')
+  ) {
+    return
+  }
+  const nowIso = new Date().toISOString()
+  const nextSessions = sessions.map((session, i) =>
+    i === bestIndex ? { ...session, bookmarkAtEnd: sanitized, updatedAt: nowIso } : session,
+  )
+  saveStudent({
+    ...prev,
+    scheduledClasses: nextSessions,
+    updatedAt: nowIso,
+  })
+  notifyStudentLocalDataChanged(studentId)
+}
+
 /** @deprecated Use `updateStudentCurriculumBookStart` (per book). */
 export function updateStudentCurriculumReadingAnchor(
   studentId: string,
@@ -4570,12 +5658,15 @@ export function upsertStudentClassSession(
   if (!whenIso) return { ok: false, error: 'Class date/time is required.' }
   const nowIso = new Date().toISOString()
   const sessionId = `class-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const chargeUsdCents = sanitizeClassChargeUsdCents(input.chargeUsdCents)
   const session: StudentClassSession = {
     id: sessionId,
     title,
     scheduledFor: whenIso,
     durationMin: Math.max(15, Math.min(240, Math.floor(input.durationMin || 45))),
     status: normalizeClassStatus(input.status),
+    ...(chargeUsdCents !== undefined ? { chargeUsdCents } : {}),
+    ...(input.demo === true ? { demo: true } : {}),
     goals: dedupeTrimmed(input.goals ?? []),
     activities: dedupeTrimmed(input.activities ?? []),
     plannedVocabulary: dedupeTrimmed(input.plannedVocabulary ?? []),
@@ -5082,7 +6173,7 @@ export function markMissedClassTaughtAnyway(
   const target = sessions.find((s) => s.id === classId)
   if (!target) return { ok: false, error: 'Class session not found.' }
   if (target.status !== 'missed') {
-    return { ok: false, error: 'Only a missed class can be marked taught.' }
+    return { ok: false, error: 'Only a no-show class can be marked taught.' }
   }
   const nowIso = new Date().toISOString()
   const classEndNote = sanitizeClassEndNote(note)
@@ -5105,22 +6196,120 @@ export function markMissedClassTaughtAnyway(
   return { ok: true }
 }
 
+/**
+ * Completed with a start still in the future is invalid (old drag bug kept status).
+ * Reopen as planned/prepared so the class can be taught.
+ */
+export function isCompletedClassScheduledInFuture(
+  session: { status: string; scheduledFor: string },
+  nowMs: number = Date.now(),
+): boolean {
+  if (session.status !== 'completed') return false
+  const startMs = new Date(session.scheduledFor).getTime()
+  return Number.isFinite(startMs) && startMs > nowMs
+}
+
+export function reconcileFutureCompletedClassSessions(nowMs: number = Date.now()): {
+  reopened: Array<{ studentId: string; studentName: string; sessionId: string }>
+} {
+  const reopened: Array<{ studentId: string; studentName: string; sessionId: string }> = []
+  const nowIso = new Date(nowMs).toISOString()
+
+  for (const row of getActiveStudents()) {
+    let changed = false
+    const nextSessions = (row.scheduledClasses ?? []).map((raw) => {
+      const session = sanitizeClassSession(raw)
+      if (!session) return raw
+      if (!isCompletedClassScheduledInFuture(session, nowMs)) return session
+      changed = true
+      reopened.push({
+        studentId: row.id,
+        studentName: row.name.trim() || 'Student',
+        sessionId: session.id,
+      })
+      return {
+        ...session,
+        status: statusAfterLeavingLive(session),
+        classStartedAt: undefined,
+        classEndedAt: undefined,
+        extendedMinutesTotal: undefined,
+        classEndNote: undefined,
+        updatedAt: nowIso,
+      }
+    })
+
+    if (!changed) continue
+    const sanitized = sortClassesByDate(
+      nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+    )
+    saveStudent({ ...row, scheduledClasses: sanitized, updatedAt: nowIso })
+    notifyStudentLocalDataChanged(row.id)
+  }
+
+  return { reopened }
+}
+
+/** Reopen one bogus future-completed class as planned/prepared. */
+export function reopenFutureCompletedClassSession(
+  studentId: string,
+  sessionId: string,
+  nowMs: number = Date.now(),
+): { ok: true; status: 'planned' | 'prepared' } | { ok: false; error: string } {
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const session = (student.scheduledClasses ?? []).find((row) => row.id === sessionId)
+  if (!session) return { ok: false, error: 'Class session not found.' }
+  if (!isCompletedClassScheduledInFuture(session, nowMs)) {
+    return { ok: false, error: 'Only a completed class still in the future can be reopened.' }
+  }
+
+  const nowIso = new Date(nowMs).toISOString()
+  const nextStatus = statusAfterLeavingLive(session)
+  const nextSessions = sortClassesByDate(
+    (student.scheduledClasses ?? [])
+      .map((row) =>
+        row.id === sessionId
+          ? {
+              ...row,
+              status: nextStatus,
+              classStartedAt: undefined,
+              classEndedAt: undefined,
+              extendedMinutesTotal: undefined,
+              classEndNote: undefined,
+              updatedAt: nowIso,
+            }
+          : row,
+      )
+      .map((row) => sanitizeClassSession(row))
+      .filter((row): row is StudentClassSession => !!row),
+  )
+  saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true, status: nextStatus }
+}
+
 export type ClassScheduleCatchUpResult = {
   autoEnded: HardAutoEndReconcileResult['ended']
   missed: Array<{ studentId: string; studentName: string; sessionId: string }>
+  reopened: Array<{ studentId: string; studentName: string; sessionId: string }>
   started: SoftAutoStartReconcileResult
 }
 
 /**
- * On app open / tick: auto-end overdue live → mark no-shows missed → soft auto-start in-window.
+ * On app open / tick: heal future-completed → auto-end overdue live →
+ * mark no-shows missed → soft auto-start in-window.
  */
 export function reconcileClassScheduleCatchUp(nowMs: number = Date.now()): ClassScheduleCatchUpResult {
+  const reopenedResult = reconcileFutureCompletedClassSessions(nowMs)
   const autoEnded = reconcileHardClassAutoEnd(nowMs)
   const missedResult = reconcileMissedClassSessions(nowMs)
   const started = reconcileSoftClassAutoStart(nowMs)
   return {
     autoEnded: autoEnded.ended,
     missed: missedResult.missed,
+    reopened: reopenedResult.reopened,
     started,
   }
 }
@@ -5326,6 +6515,7 @@ export interface StudentClassPrepUpdate extends ClassPrepExtrasPayload {
   /** When set, replaces this-class skipped lesson parts. */
   prepSkippedPartIds?: string[]
   classroomHomeGoals?: ClassroomHomeGoals | null
+  welcomePrep?: StudentClassSession['welcomePrep'] | null
 }
 
 export function updateStudentClassPrep(
@@ -5365,6 +6555,10 @@ export function updateStudentClassPrep(
       payload.classroomHomeGoals !== undefined
         ? sanitizeClassroomHomeGoals(payload.classroomHomeGoals)
         : session.classroomHomeGoals
+    const welcomePrep =
+      payload.welcomePrep !== undefined
+        ? sanitizeWelcomePrep(payload.welcomePrep) 
+        : session.welcomePrep
     const hasOutline = Boolean(prepTimeBlocks?.length)
     const mergedSession = { ...session, ...extras, classroomHomeGoals }
     const skipped = (prepSkippedPartIds ?? []).filter(Boolean)
@@ -5377,6 +6571,7 @@ export function updateStudentClassPrep(
       Boolean(prepNotes) ||
       hasPrepExtras(mergedSession) ||
       Boolean(classroomHomeGoals) ||
+      Boolean(welcomePrep) ||
       skipped.length > 0 ||
       plannedWords.length > 0
     return {
@@ -5388,6 +6583,7 @@ export function updateStudentClassPrep(
       prepSkippedPartIds: skipped.length ? skipped : undefined,
       ...extras,
       classroomHomeGoals,
+      welcomePrep,
       plannedVocabulary: plannedWords,
       updatedAt: nowIso,
     }

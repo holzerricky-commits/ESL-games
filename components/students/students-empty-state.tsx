@@ -1,9 +1,9 @@
 interface StudentsEmptyStateProps {
   hasSearch: boolean
-  /** True when the teacher has no students at all (active or on break). */
+  /** True when the teacher has no students at all (active, on break, or former). */
   rosterEmpty?: boolean
   /** When set and not searching, explain an empty status filter. */
-  statusFilter?: 'active' | 'needsSetup' | 'onBreak'
+  statusFilter?: 'active' | 'needsSetup' | 'onBreak' | 'former'
 }
 
 export function StudentsEmptyState({ hasSearch, rosterEmpty, statusFilter }: StudentsEmptyStateProps) {
@@ -22,9 +22,12 @@ export function StudentsEmptyState({ hasSearch, rosterEmpty, statusFilter }: Stu
   } else if (statusFilter === 'onBreak') {
     title = 'No one on break'
     body = 'Students you put on break will show up here until you restore them.'
+  } else if (statusFilter === 'former') {
+    title = 'No former students'
+    body = 'Students who stopped stay here so you can keep their history.'
   } else if (statusFilter === 'active') {
     title = 'No active students'
-    body = 'Add a student, or check On break if someone is hidden.'
+    body = 'Add a student, or check On break or Former if someone is hidden.'
   }
 
   return (

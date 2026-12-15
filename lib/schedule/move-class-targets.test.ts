@@ -32,13 +32,13 @@ describe('move-class-targets', () => {
     expect(dateFromLocalDateKey('nope')).toBeNull()
   })
 
-  it('allows move for planned/prepared/live/missed', () => {
+  it('allows move for planned/prepared/live/missed/cancelled; blocks completed', () => {
     expect(canMoveClassSessionStatus('planned')).toBe(true)
     expect(canMoveClassSessionStatus('prepared')).toBe(true)
     expect(canMoveClassSessionStatus('in_progress')).toBe(true)
     expect(canMoveClassSessionStatus('missed')).toBe(true)
+    expect(canMoveClassSessionStatus('cancelled')).toBe(true)
     expect(canMoveClassSessionStatus('completed')).toBe(false)
-    expect(canMoveClassSessionStatus('cancelled')).toBe(false)
   })
 
   it('marks urgent within 15 minutes of start (including past start) or when live', () => {

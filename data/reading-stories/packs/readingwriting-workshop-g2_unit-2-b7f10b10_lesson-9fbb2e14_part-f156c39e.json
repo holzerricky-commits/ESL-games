@@ -1,0 +1,117 @@
+{
+  "storyId": "readingwriting-workshop-g2::unit-2-b7f10b10::lesson-9fbb2e14::part-f156c39e",
+  "bookId": "readingwriting-workshop-g2",
+  "unitId": "unit-2-b7f10b10",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-f50f5eb6",
+      "label": "Tim's problem",
+      "displayPage": 103,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 105,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-153b7135",
+          "kind": "true_false",
+          "prompt": "True or False: Tim is excited to visit Grandma in Nevada at first.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "Then his parents told him the family would be visiting Grandma in Nevada. Tim was unhappy.",
+          "evidenceHighlight": "Tim was unhappy"
+        }
+      ]
+    },
+    {
+      "id": "stop-7be860d8",
+      "label": "Desert tortoise",
+      "displayPage": 105,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 107,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-317ece83",
+          "kind": "mcq",
+          "prompt": "How does the desert tortoise cool off from the heat?",
+          "choices": [
+            "It swims in a cool river.",
+            "It burrows underground.",
+            "It sits in the tall trees.",
+            "It drinks cold water."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "He burrows underground to get away from the heat.",
+          "evidenceHighlight": "burrows underground"
+        }
+      ]
+    },
+    {
+      "id": "stop-5c98fb33",
+      "label": "Jack rabbit ears",
+      "displayPage": 106,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 108,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-e613e6ab",
+          "kind": "true_false",
+          "prompt": "True or False: The jack rabbit's large ears help it stay cool.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Just then a large rabbit hopped by. Grandma explained that the jack rabbit's large ears help it stay cool.",
+          "evidenceHighlight": "jack rabbit's large ears help it stay cool"
+        }
+      ]
+    },
+    {
+      "id": "stop-a40d0bec",
+      "label": "Tim's attitude",
+      "displayPage": 107,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 109,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-b799512a",
+          "kind": "mcq",
+          "prompt": "How does Tim feel about the desert by the end of the trip?",
+          "choices": [
+            "He thinks it is too hot and boring.",
+            "He is still unhappy and wants to leave.",
+            "He feels adapted and thinks the vacation goes too fast.",
+            "He wants to find a pet rabbit."
+          ],
+          "correctIndex": 2,
+          "correctTrue": null,
+          "evidenceSnippet": "\"Aw, this vacation is going by too fast,\" Tim said. They asked Tim about the heat. \"What heat?\" Tim asked. \"I feel as fresh and cool as a new flower. I've adapted!\"",
+          "evidenceHighlight": "vacation is going by too fast"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-04T13:05:51.042Z",
+  "approvedAt": "2026-12-04T13:05:51.041Z",
+  "autoApprovedAt": "2026-12-04T13:05:51.041Z"
+}

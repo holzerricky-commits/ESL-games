@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome back, Ella</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Nunito+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700&text=%E7%83%A4%E7%AE%B1%E9%A3%9F%E8%B0%B1%E6%99%9A%E9%A4%90&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #1e1f21; }
+  body { color: #f4f4f5; font-family: 'Nunito Sans', sans-serif; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 5px; }
+  .desk { container-type: inline-size; width: min(100%, 1600px); aspect-ratio: 16 / 9; margin: auto; position: relative; overflow: hidden; background: #1e1f21; }
+  .topbar { position: absolute; z-index: 4; top: 3.3%; left: 3.5%; right: 3.5%; display: flex; align-items: center; justify-content: center; }
+  .exit { position: absolute; left: 0; display: inline-flex; align-items: center; gap: .65em; border: 0; border-radius: 100px; padding: .55em 1.05em; background: #2b2c30; color: #f4f4f5; font-size: clamp(10px, 1.15cqw, 17px); }
+  .exit span { color: #a3a4aa; font-size: 1.15em; }
+  .timer { display: flex; align-items: baseline; gap: .5em; border-radius: 100px; padding: .47em 1em; background: #f4f4f5; color: #1e1f21; font-size: clamp(10px, 1.02cqw, 16px); font-weight: 800; letter-spacing: .03em; }
+  .timer small { font-size: .72em; font-weight: 600; letter-spacing: .03em; }
+  .stage { position: absolute; inset: 11% 6% 10%; }
+  .step { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; visibility: hidden; transform: translateY(.5cqw); transition: opacity 300ms ease, transform 300ms ease, visibility 0s linear 300ms; pointer-events: none; }
+  .step.active { opacity: 1; visibility: visible; transform: translateY(0); transition: opacity 300ms ease, transform 300ms ease, visibility 0s; pointer-events: auto; }
+  .step-heading:focus { outline: none; }
+  .mascot { position: relative; width: 14cqw; max-width: 224px; aspect-ratio: 4 / 3; flex: none; pointer-events: none; }
+  .character-stage { position: absolute; inset: 0; transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px)) rotate(var(--look, 0deg)); transform-origin: 50% 85%; transition: transform 320ms ease; }
+  .character-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: opacity 220ms ease; }
+  .pose-smile, .pose-celebrate { opacity: 0; }
+  .pose-hand { transform-origin: 83% 52%; }
+  .welcome .mascot { margin-bottom: .8cqw; }
+  .welcome .pose-hand { animation: hello 1.4s ease-in-out 3; }
+  .welcome .character-stage { animation: breathe 3s ease-in-out infinite; }
+  .words .mascot { position: absolute; width: 7cqw; top: 0; right: 4%; opacity: .4; }
+  .words .pose-smile { opacity: 1; }
+  .words .pose-wave, .words .pose-hand { opacity: 0; }
+  .sentence-step .mascot { width: 12cqw; max-width: 192px; margin-bottom: .5cqw; }
+  .mascot[data-mood="anticipating"] .character-stage { transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px)) rotate(-5deg) scale(1.04, .97); }
+  .mascot[data-mood="correct"] .pose-wave, .mascot[data-mood="correct"] .pose-hand { opacity: 0; }
+  .mascot[data-mood="correct"] .pose-celebrate { opacity: 1; }
+  .mascot[data-mood="correct"] .character-stage { animation: celebrate 850ms ease-in-out; }
+  .mascot[data-mood="incorrect"] .character-stage { animation: shake 650ms ease-in-out; }
+  @keyframes hello { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-18deg); } 65% { transform: rotate(12deg); } }
+  @keyframes breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-.2cqw) scale(1.02, .99); } }
+  @keyframes celebrate { 0%, 100% { transform: translateY(0) scale(1); } 35% { transform: translateY(-1cqw) scale(.94, 1.06); } 70% { transform: translateY(0) scale(1.06, .95); } }
+  @keyframes shake { 0%, 100% { transform: rotate(0); } 20%, 60% { transform: rotate(-7deg); } 40%, 80% { transform: rotate(7deg); } }
+  .welcome-heading { margin: 0; color: #f4f4f5; font-size: clamp(22px, 4.7cqw, 74px); font-weight: 800; letter-spacing: -.045em; line-height: 1.12; }
+  .question { margin: 1.2cqw 0 0; color: #b8b8bb; font-size: clamp(13px, 1.8cqw, 28px); line-height: 1.4; }
+  .pill { display: inline-flex; justify-content: center; align-items: center; min-width: 11.5cqw; border: 0; border-radius: 100px; padding: .78em 1.7em; background: #f4f4f5; color: #1e1f21; font-size: clamp(11px, 1.2cqw, 19px); font-weight: 800; line-height: 1.2; }
+  .pill:hover { background: #dededc; }
+  .welcome .pill { margin-top: 3.3cqw; }
+  .small-label { margin: 0 0 1.5cqw; color: #b8b8bb; font-size: clamp(11px, 1.3cqw, 20px); font-weight: 600; }
+  .cards { display: flex; justify-content: center; align-items: center; gap: 1.8cqw; }
+  .card { width: 14cqw; max-width: 224px; aspect-ratio: 2 / 3; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; overflow: hidden; border: .4cqw solid #e5decd; border-radius: .55cqw; padding: 0; background: #f5eedf; color: #292a28; box-shadow: 0 .3cqw 0 #b8b0a1, 0 .7cqw 1.4cqw rgba(0,0,0,.3); }
+  .card:hover { box-shadow: 0 .3cqw 0 #b8b0a1, 0 1cqw 1.8cqw rgba(0,0,0,.4); }
+  .card:focus-visible { outline-color: #f4f4f5; }
+  .card-art { position: absolute; inset: 0; background-position: center -2cqw, center top; background-size: 100% 100%; background-repeat: no-repeat; }
+  .oven { background-image: url('./oven.png'), url('./oven.png'); }
+  .recipe { background-image: url('./recipe.png'), url('./recipe.png'); }
+  .card-copy { position: relative; display: flex; flex-direction: column; align-items: center; gap: .22cqw; width: 100%; padding: .7cqw .5cqw 1.5cqw; }
+  .card-word { font-family: 'Fraunces', Georgia, serif; font-size: clamp(14px, 1.85cqw, 29px); font-weight: 600; line-height: 1.2; white-space: nowrap; }
+  .card-word.masked { letter-spacing: .02em; }
+  .translation { min-height: 1.4em; color: #625e57; font-family: 'Noto Sans SC', sans-serif; font-size: clamp(10px, 1.05cqw, 17px); font-weight: 700; line-height: 1.4; visibility: hidden; }
+  .card[aria-pressed="true"] .translation { visibility: visible; }
+  .word-only { justify-content: center; }
+  .word-only .card-copy { margin-top: 0; padding: 1cqw; }
+  .words .pill { margin-top: 2.4cqw; }
+  .sentence-heading { margin: 0; font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: clamp(19px, 3.45cqw, 55px); letter-spacing: -.035em; line-height: 1.4; white-space: nowrap; }
+  .blank { display: inline-flex; justify-content: center; align-items: baseline; min-width: 10.5cqw; min-height: 1.3em; padding: 0 .15em .03em; border: 0; border-bottom: .055em solid #eab308; border-radius: 0; background: transparent; color: #f4f4f5; font-family: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; line-height: 1.2; vertical-align: baseline; }
+  .chips { display: flex; justify-content: center; gap: 1cqw; margin-top: 2.6cqw; }
+  .chip { padding: .55em 1.15em; border: 0; border-radius: 100px; background: #2b2c30; color: #f4f4f5; font-size: clamp(11px, 1.25cqw, 20px); }
+  .chip:hover, .chip[aria-pressed="true"] { background: #48494b; }
+  .answer-actions { display: flex; justify-content: center; gap: 1cqw; margin-top: 1.5cqw; }
+  .answer-actions .check { background: #eab308; color: #1e1f21; }
+  .answer-actions .check:hover:not(:disabled) { background: #f0c32c; }
+  .answer-actions .check:disabled { opacity: .4; cursor: not-allowed; }
+  .answer-feedback { min-height: 1.5em; margin: 1cqw 0 0; color: #f4f4f5; font-size: clamp(11px, 1.25cqw, 20px); line-height: 1.5; }
+  .today-line { margin: 0 0 1.6cqw; color: #b8b8bb; font-size: clamp(12px, 1.55cqw, 24px); line-height: 1.4; }
+  .book { width: 15cqw; max-width: 240px; aspect-ratio: 333 / 442; border-radius: 4%; background-image: url('https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-zB2cRbNbiFGi8a27V1G9TdpnUzhGhj.png'); background-size: 644% auto; background-position: 73.1% 40.56%; box-shadow: 0 1.1cqw 2.1cqw rgba(0,0,0,.22); }
+  .book-title { margin: 1.1cqw 0 0; font-size: clamp(12px, 1.35cqw, 21px); font-weight: 700; line-height: 1.3; }
+  .book-subtitle { margin: .2em 0 0; color: #b8b8bb; font-size: clamp(11px, 1.17cqw, 18px); }
+  .today .pill { margin-top: 1.5cqw; background: #eab308; color: #1e1f21; }
+  .today .pill:hover { background: #f0c32c; }
+  .skip { position: absolute; right: 3.5%; bottom: 4%; z-index: 4; padding: .5em 0; border: 0; background: transparent; color: #b8b8bb; font-size: clamp(10px, 1.05cqw, 16px); text-decoration: underline; text-underline-offset: .3em; }
+  .skip:hover { color: #f4f4f5; }
+  .skip[hidden] { display: none; }
+  .notice { position: absolute; bottom: 3.5%; left: 50%; transform: translateX(-50%); margin: 0; color: #b8b8bb; font-size: clamp(10px, 1cqw, 15px); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .step, .step.active, .character-stage, .character-layer { transition: none; } .welcome .pose-hand, .welcome .character-stage, .mascot[data-mood] .character-stage { animation: none; transform: none; } }
+</style>
+</head>
+<body>
+<main class="desk" aria-label="Classroom welcome">
+  <header class="topbar">
+    <button class="exit" type="button" data-demo="Exit is not connected in this preview."><span aria-hidden="true">←</span> Exit</button>
+    <div class="timer" aria-label="126 minutes and 52 seconds left"><span>126:52</span><small>LEFT</small></div>
+  </header>
+  <div class="stage">
+    <section class="step welcome active" data-step="1" aria-labelledby="welcome-heading">
+      <div class="mascot" aria-hidden="true"><span class="character-stage"><img class="character-layer pose-wave" src="./character-wave-body.png" alt=""><img class="character-layer pose-hand" src="./character-wave-hand.png" alt=""><img class="character-layer pose-smile" src="./character-smile.png" alt=""><img class="character-layer pose-celebrate" src="./character-celebrate.png" alt=""></span></div>
+      <h1 class="step-heading welcome-heading" id="welcome-heading" tabindex="-1">Welcome back, Ella.</h1>
+      <p class="question">What did we cook last time?</p>
+      <button class="pill" type="button" data-go="2">Let’s remember</button>
+    </section>
+    <section class="step words" data-step="2" aria-labelledby="words-heading" aria-hidden="true" inert>
+      <div class="mascot" aria-hidden="true"><span class="character-stage"><img class="character-layer pose-wave" src="./character-wave-body.png" alt=""><img class="character-layer pose-hand" src="./character-wave-hand.png" alt=""><img class="character-layer pose-smile" src="./character-smile.png" alt=""><img class="character-layer pose-celebrate" src="./character-celebrate.png" alt=""></span></div>
+      <h2 class="step-heading small-label" id="words-heading" tabindex="-1">Last time.</h2>
+      <div class="cards" aria-label="Words from last time">
+        <button class="card" type="button" aria-pressed="false" aria-label="Reveal o blank blank n" data-word="oven" data-mask="o _ _ n" data-chinese="烤箱"><span class="card-art oven" aria-hidden="true"></span><span class="card-copy"><span class="card-word masked">o _ _ n</span><span class="translation" lang="zh-Hans" aria-hidden="true">烤箱</span></span></button>
+        <button class="card" type="button" aria-pressed="false" aria-label="Reveal r blank blank blank blank e" data-word="recipe" data-mask="r _ _ _ _ e" data-chinese="食谱"><span class="card-art recipe" aria-hidden="true"></span><span class="card-copy"><span class="card-word masked">r _ _ _ _ e</span><span class="translation" lang="zh-Hans" aria-hidden="true">食谱</span></span></button>
+        <button class="card word-only" type="button" aria-pressed="false" aria-label="Reveal d blank blank blank blank r" data-word="dinner" data-mask="d _ _ _ _ r" data-chinese="晚餐"><span class="card-copy"><span class="card-word masked">d _ _ _ _ r</span><span class="translation" lang="zh-Hans" aria-hidden="true">晚餐</span></span></button>
+      </div>
+      <button class="pill" type="button" data-go="3">Use them</button>
+    </section>
+    <section class="step sentence-step" data-step="3" aria-labelledby="sentence-heading" aria-hidden="true" inert>
+      <div class="mascot sentence-mascot" data-mood="watching" aria-hidden="true"><span class="character-stage"><img class="character-layer pose-wave" src="./character-wave-body.png" alt=""><img class="character-layer pose-hand" src="./character-wave-hand.png" alt=""><img class="character-layer pose-smile" src="./character-smile.png" alt=""><img class="character-layer pose-celebrate" src="./character-celebrate.png" alt=""></span></div>
+      <h2 class="step-heading sentence-heading" id="sentence-heading" tabindex="-1">“We are going to cook <button class="blank" type="button" aria-label="Empty blank. Choose a word below."></button>.”</h2>
+      <div class="chips" aria-label="Choose a word for the sentence">
+        <button class="chip" type="button" aria-pressed="false" data-choice="oven">oven</button>
+        <button class="chip" type="button" aria-pressed="false" data-choice="recipe">recipe</button>
+        <button class="chip" type="button" aria-pressed="false" data-choice="dinner">dinner</button>
+      </div>
+      <p class="answer-feedback" role="status" aria-live="polite"></p>
+      <div class="answer-actions"><button class="pill check" type="button" disabled>Check</button><button class="pill" type="button" data-go="4">Today’s book</button></div>
+    </section>
+    <section class="step today" data-step="4" aria-labelledby="today-heading" aria-hidden="true" inert>
+      <h2 class="step-heading today-line" id="today-heading" tabindex="-1">Today: Tía Luisa’s fruit salad.</h2>
+      <div class="book" role="img" aria-label="Journeys Grade 3 book cover with a campfire"></div>
+      <p class="book-title">Journeys, Grade 3 · Unit 3</p>
+      <p class="book-subtitle">The Recipe</p>
+      <button class="pill" type="button" data-demo="The lesson is not connected in this preview.">Continue</button>
+    </section>
+  </div>
+  <button class="skip" type="button" data-go="4">Open book</button>
+  <p class="notice" role="status" aria-live="polite"></p>
+</main>
+<script>
+  const steps = [...document.querySelectorAll('.step')];
+  const skip = document.querySelector('.skip');
+  function showStep(number) {
+    steps.forEach(step => {
+      const active = step.dataset.step === number;
+      step.classList.toggle('active', active);
+      step.inert = !active;
+      step.setAttribute('aria-hidden', String(!active));
+    });
+    skip.hidden = number === '4';
+    document.querySelector('.notice').textContent = '';
+    document.querySelector(`.step[data-step="${number}"] .step-heading`).focus({ preventScroll: true });
+  }
+  document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => showStep(button.dataset.go)));
+  document.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('click', () => {
+      const revealed = card.getAttribute('aria-pressed') !== 'true';
+      const word = card.querySelector('.card-word');
+      card.setAttribute('aria-pressed', String(revealed));
+      word.textContent = revealed ? card.dataset.word : card.dataset.mask;
+      word.classList.toggle('masked', !revealed);
+      card.querySelector('.translation').setAttribute('aria-hidden', String(!revealed));
+      card.setAttribute('aria-label', revealed ? `Hide ${card.dataset.word}, ${card.dataset.chinese}` : `Reveal ${card.dataset.mask.replaceAll('_', 'blank')}`);
+    });
+  });
+  const blank = document.querySelector('.blank');
+  const chips = [...document.querySelectorAll('.chip')];
+  const checkButton = document.querySelector('.check');
+  const feedback = document.querySelector('.answer-feedback');
+  const sentenceMascot = document.querySelector('.sentence-mascot');
+  let selectedWord = '';
+  function selectWord(word) {
+    selectedWord = word;
+    blank.textContent = word;
+    blank.setAttribute('aria-label', word ? `${word}. Clear selected word` : 'Empty blank. Choose a word below.');
+    chips.forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.choice === word)));
+    checkButton.disabled = !word;
+    feedback.textContent = '';
+    sentenceMascot.dataset.mood = word ? 'anticipating' : 'watching';
+  }
+  chips.forEach(chip => chip.addEventListener('click', () => selectWord(chip.dataset.choice)));
+  blank.addEventListener('click', () => selectWord(''));
+  checkButton.addEventListener('click', () => {
+    if (!selectedWord) return;
+    const correct = selectedWord === 'dinner';
+    feedback.textContent = correct ? 'That’s right — dinner.' : 'Not quite. Try another word.';
+    sentenceMascot.dataset.mood = correct ? 'correct' : 'incorrect';
+  });
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  document.querySelector('.sentence-step').addEventListener('pointermove', event => {
+    if (reduceMotion.matches || event.pointerType === 'touch') return;
+    const rect = sentenceMascot.getBoundingClientRect();
+    const x = (event.clientX - (rect.left + rect.width / 2)) / Math.max(window.innerWidth / 2, 1);
+    const y = (event.clientY - (rect.top + rect.height / 2)) / Math.max(window.innerHeight / 2, 1);
+    sentenceMascot.style.setProperty('--gaze-x', `${Math.max(-.3, Math.min(.3, x * .4))}cqw`);
+    sentenceMascot.style.setProperty('--gaze-y', `${Math.max(-.15, Math.min(.15, y * .2))}cqw`);
+    sentenceMascot.style.setProperty('--look', `${Math.max(-5, Math.min(5, x * 6))}deg`);
+  });
+  document.querySelector('.sentence-step').addEventListener('pointerleave', () => {
+    sentenceMascot.style.removeProperty('--gaze-x');
+    sentenceMascot.style.removeProperty('--gaze-y');
+    sentenceMascot.style.removeProperty('--look');
+  });
+  document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => {
+    document.querySelector('.notice').textContent = button.dataset.demo;
+  }));
+</script>
+</body>
+</html>

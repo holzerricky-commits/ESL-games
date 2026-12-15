@@ -43,6 +43,10 @@ export function textLabelChromeBounds(
 
   if (!cmd.text.trim()) return null
 
-  const rect = measureTextLabelBounds(cmd, widthPx, heightPx, { mode: 'tight' })
+  const rect = measureTextLabelBounds(cmd, widthPx, heightPx, {
+    mode: 'tight',
+    // Select/hover must hug the compact chip preview, not the filled edit shell.
+    useFilledEditShellForChips: false,
+  })
   return rect.w > 0 && rect.h > 0 ? rect : null
 }

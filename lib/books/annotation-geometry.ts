@@ -245,6 +245,7 @@ export function textCommandTightBBox(
   return measureTextLabelBounds(cmd, widthPx, heightPx, {
     mode: 'tight',
     textOverride,
+    useFilledEditShellForChips: false,
   })
 }
 

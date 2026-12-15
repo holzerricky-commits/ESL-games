@@ -2,7 +2,8 @@
 
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -37,6 +38,7 @@ import {
   findNextStudentSoon,
 } from '@/lib/students/class-schedule-lifecycle'
 import { cn } from '@/lib/utils'
+import '@/components/students/welcome-desk.css'
 import {
   cancelClassOccurrence,
   endStudentClassSession,
@@ -73,6 +75,8 @@ export interface ClassSessionMapTimerProps {
   assignedBookIds: string[]
   /** Raise above map chrome when the book overlay is open. */
   elevated?: boolean
+  /** Place the clock in the welcome desk top bar while the book is closed. */
+  deskTimer?: boolean
   /**
    * Manual end success — show student wrap instead of leaving immediately.
    * Hard auto-end still navigates to `/students`.
@@ -97,8 +101,35 @@ export function ClassSessionMapTimer({
   session,
   assignedBookIds,
   elevated = false,
+  deskTimer = false,
   onClassEnded,
 }: ClassSessionMapTimerProps) {
+  const [deskSlots, setDeskSlots] = useState<{
+    center: HTMLElement
+    actions: HTMLElement
+  } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!deskTimer || elevated) {
+      setDeskSlots(null)
+      return
+    }
+    const read = () => {
+      const center = document.getElementById('welcome-desk-timer-center')
+      const actions = document.getElementById('welcome-desk-timer-actions')
+      setDeskSlots((prev) => {
+        if (center && actions) {
+          if (prev?.center === center && prev?.actions === actions) return prev
+          return { center, actions }
+        }
+        return prev ? null : prev
+      })
+    }
+    read()
+    const observer = new MutationObserver(read)
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [deskTimer, elevated])
   const router = useRouter()
   const { scheduledFor, durationMin, extendedMinutesTotal = 0 } = session
   const [extendBusy, setExtendBusy] = useState(false)
@@ -492,6 +523,112 @@ export function ClassSessionMapTimer({
     }
   }
 
+  const deskClock = Boolean(deskTimer && !elevated && deskSlots)
+
+  const timerPill = deskClock ? (
+    <div
+      className={cn(
+        'welcome-desk-timer',
+        variant === 'warning' && 'welcome-desk-timer--warning',
+        variant === 'over' && 'welcome-desk-timer--over',
+        variant === 'muted' && 'welcome-desk-timer--muted',
+      )}
+    >
+      <span className="tabular-nums tracking-tight">{label}</span>
+      <small>{suffix}</small>
+    </div>
+  ) : (
+    <div className={cn('inline-flex items-baseline gap-1.5 rounded-full px-3.5 py-1.5 text-sm', welcomeFace)}>
+      <span className="font-mono font-bold tabular-nums tracking-tight">{label}</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wide opacity-75">{suffix}</span>
+    </div>
+  )
+
+  const endControls = (
+    <>
+      <button
+        type="button"
+        className={deskClock ? 'welcome-desk-timer-end' : welcomeEndBtn}
+        onClick={() => handleEndOpenChange(true)}
+        disabled={actionsDisabled}
+      >
+        End
+      </button>
+      <ClassSessionMoreMenu
+        disabled={actionsDisabled}
+        cancelBusy={cancelBusy}
+        onMoveInstead={() => setMoveOpen(true)}
+        onCancelClass={() => void handleCancelLiveClass()}
+      />
+    </>
+  )
+
+  const extendChrome = showExtendChrome ? (
+    <div
+      className={cn(
+        'pointer-events-none flex flex-col gap-1.5',
+        deskClock ? 'mt-1.5 items-center' : 'absolute',
+        !deskClock &&
+          (elevated
+            ? 'right-3 top-12 z-[60] items-end'
+            : 'left-1/2 top-[3.75rem] z-40 -translate-x-1/2 items-center'),
+      )}
+    >
+      <div className="pointer-events-auto flex max-w-[min(100vw-1.5rem,28rem)] flex-col items-center gap-1.5">
+        {phase === 'must_end' || autoEnding ? (
+          <p
+            className={cn(
+              'rounded-full px-3 py-1 text-center text-[11px] font-semibold shadow-sm',
+              elevated
+                ? 'bg-black/35 text-white/90 backdrop-blur-[1.5px]'
+                : 'bg-[#fff8e8]/95 text-[#3d2810]',
+            )}
+          >
+            {autoEnding ? 'Ending class…' : "Time's up — ending class now."}
+          </p>
+        ) : (
+          <p
+            className={cn(
+              'rounded-full px-3 py-1 text-center text-[11px] font-semibold shadow-sm',
+              elevated
+                ? 'bg-black/35 text-white/90 backdrop-blur-[1.5px]'
+                : 'bg-[#fff8e8]/95 text-[#3d2810]',
+            )}
+          >
+            {nextStudentSoon
+              ? `${nextStudentSoon.studentName} in ${nextStudentSoon.minutesUntilStart} min — End or +2?`
+              : `Overtime grace — End now or add a little time${
+                  extendedMinutesTotal > 0 ? ` (+${extendedMinutesTotal} so far)` : ''
+                }.`}
+          </p>
+        )}
+        {showExtendChips ? (
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {CLASS_EXTEND_CHIP_MINUTES.map((mins) => {
+              const allowed = canExtendClassBy(extendedMinutesTotal, mins)
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  disabled={extendBusy || autoEnding || !allowed}
+                  className={elevated ? bookExtendBtn : welcomeExtendBtn}
+                  title={
+                    allowed
+                      ? `Add ${mins} minutes (max +15 total overtime)`
+                      : 'Would pass the +15 minute overtime cap'
+                  }
+                  onClick={() => handleExtend(mins)}
+                >
+                  +{mins}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  ) : null
+
   return (
     <>
       {elevated ? (
@@ -507,94 +644,27 @@ export function ClassSessionMapTimer({
           actionsDisabled={actionsDisabled}
           cancelBusy={cancelBusy}
         />
+      ) : deskClock && deskSlots ? (
+        <>
+          {createPortal(
+            <>
+              {timerPill}
+              {extendChrome}
+            </>,
+            deskSlots.center,
+          )}
+          {createPortal(endControls, deskSlots.actions)}
+        </>
       ) : (
         <div className="pointer-events-none absolute left-1/2 top-4 z-40 flex -translate-x-1/2 flex-col items-center gap-2">
           <div className="pointer-events-auto flex max-w-[min(100vw-1.5rem,36rem)] flex-wrap items-center justify-center gap-2">
-            <div className={cn('inline-flex items-baseline gap-1.5 rounded-full px-3.5 py-1.5 text-sm', welcomeFace)}>
-              <span className="font-mono font-bold tabular-nums tracking-tight">{label}</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wide opacity-75">{suffix}</span>
-            </div>
-            <button
-              type="button"
-              className={welcomeEndBtn}
-              onClick={() => handleEndOpenChange(true)}
-              disabled={actionsDisabled}
-            >
-              End
-            </button>
-            <ClassSessionMoreMenu
-              disabled={actionsDisabled}
-              cancelBusy={cancelBusy}
-              onMoveInstead={() => setMoveOpen(true)}
-              onCancelClass={() => void handleCancelLiveClass()}
-            />
+            {timerPill}
+            {endControls}
           </div>
         </div>
       )}
 
-      {showExtendChrome ? (
-        <div
-          className={cn(
-            'pointer-events-none absolute flex flex-col gap-1.5',
-            elevated
-              ? 'right-3 top-12 z-[60] items-end'
-              : 'left-1/2 top-[3.75rem] z-40 -translate-x-1/2 items-center',
-          )}
-        >
-          <div className="pointer-events-auto flex max-w-[min(100vw-1.5rem,28rem)] flex-col items-center gap-1.5">
-            {phase === 'must_end' || autoEnding ? (
-              <p
-                className={cn(
-                  'rounded-full px-3 py-1 text-center text-[11px] font-semibold shadow-sm',
-                  elevated
-                    ? 'bg-black/35 text-white/90 backdrop-blur-[1.5px]'
-                    : 'bg-[#fff8e8]/95 text-[#3d2810]',
-                )}
-              >
-                {autoEnding ? 'Ending class…' : "Time's up — ending class now."}
-              </p>
-            ) : (
-              <p
-                className={cn(
-                  'rounded-full px-3 py-1 text-center text-[11px] font-semibold shadow-sm',
-                  elevated
-                    ? 'bg-black/35 text-white/90 backdrop-blur-[1.5px]'
-                    : 'bg-[#fff8e8]/95 text-[#3d2810]',
-                )}
-              >
-                {nextStudentSoon
-                  ? `${nextStudentSoon.studentName} in ${nextStudentSoon.minutesUntilStart} min — End or +2?`
-                  : `Overtime grace — End now or add a little time${
-                      extendedMinutesTotal > 0 ? ` (+${extendedMinutesTotal} so far)` : ''
-                    }.`}
-              </p>
-            )}
-            {showExtendChips ? (
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {CLASS_EXTEND_CHIP_MINUTES.map((mins) => {
-                  const allowed = canExtendClassBy(extendedMinutesTotal, mins)
-                  return (
-                    <button
-                      key={mins}
-                      type="button"
-                      disabled={extendBusy || autoEnding || !allowed}
-                      className={elevated ? bookExtendBtn : welcomeExtendBtn}
-                      title={
-                        allowed
-                          ? `Add ${mins} minutes (max +15 total overtime)`
-                          : 'Would pass the +15 minute overtime cap'
-                      }
-                      onClick={() => handleExtend(mins)}
-                    >
-                      +{mins}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      {!deskClock && !elevated ? extendChrome : elevated ? extendChrome : null}
 
       <MoveClassDialog
         open={moveOpen}

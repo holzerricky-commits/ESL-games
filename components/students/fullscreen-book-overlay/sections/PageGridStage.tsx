@@ -89,14 +89,49 @@ export function PageGridStage({
     setScrollRoot(scrollRef.current)
   }, [])
 
-  useEffect(() => {
+  // Keep grid scroll position tied to the open spread: center the active (or "here")
+  // tile inside this stage's scroller. Avoid scrollIntoView — it can move outer
+  // ancestors and leave this overflow container at the top (page 1).
+  useLayoutEffect(() => {
     const root = scrollRef.current
     if (!root) return
-    const target =
-      root.querySelector<HTMLElement>('[data-page-grid-active="true"]') ??
-      root.querySelector<HTMLElement>('[data-page-grid-here="true"]')
-    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [activeLeftPage, herePage, pageNumbers])
+
+    const focusPage =
+      pageNumbers.includes(activeLeftPage)
+        ? activeLeftPage
+        : activeRightPage != null && pageNumbers.includes(activeRightPage)
+          ? activeRightPage
+          : herePage != null && pageNumbers.includes(herePage)
+            ? herePage
+            : null
+    if (focusPage == null) return
+
+    const scrollFocusIntoView = () => {
+      const target =
+        root.querySelector<HTMLElement>(`[data-page-grid-page="${focusPage}"]`) ??
+        root.querySelector<HTMLElement>('[data-page-grid-active="true"]') ??
+        root.querySelector<HTMLElement>('[data-page-grid-here="true"]')
+      if (!target) return
+      const rootRect = root.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      if (rootRect.height <= 0) return
+      const delta =
+        targetRect.top + targetRect.height / 2 - (rootRect.top + rootRect.height / 2)
+      root.scrollTop += delta
+    }
+
+    scrollFocusIntoView()
+    // Layout/cols can settle one frame later via ResizeObserver; re-center once.
+    const raf = requestAnimationFrame(scrollFocusIntoView)
+    return () => cancelAnimationFrame(raf)
+  }, [
+    activeLeftPage,
+    activeRightPage,
+    herePage,
+    pageNumbers,
+    layout.cols,
+    layout.pageWidthPx,
+  ])
 
   const aspect = pageAspectRatio > 0.2 && pageAspectRatio < 4 ? pageAspectRatio : 1 / 1.414
 
@@ -139,6 +174,7 @@ export function PageGridStage({
                   key={p}
                   type="button"
                   role="listitem"
+                  data-page-grid-page={p}
                   data-page-grid-active={isActive ? 'true' : undefined}
                   data-page-grid-here={isHere ? 'true' : undefined}
                   aria-current={isActive ? 'page' : undefined}

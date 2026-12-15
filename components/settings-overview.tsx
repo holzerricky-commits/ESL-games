@@ -1,10 +1,12 @@
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { LocalDataBackupCard } from '@/components/local-data-backup-card'
+import { TeacherPaymentProfileSection } from '@/components/teacher-payment-profile-section'
 
 export function SettingsOverview() {
   return (
     <div className="space-y-8">
+      <TeacherPaymentProfileSection />
       <LocalDataBackupCard />
 
       <section className="ui-section">

@@ -26,6 +26,7 @@ export interface ScheduleDragPreview {
   startMinute: number
   durationMinutes: number
   valid: boolean
+  canOverride: boolean
   error: string | null
   changed: boolean
 }
@@ -155,6 +156,7 @@ export function useScheduleEventDrag({
         startMinute,
         durationMinutes,
       )
+      const canOverride = !validated.ok && validated.canOverride === true
 
       return {
         slotId: drag.slotId,
@@ -165,7 +167,8 @@ export function useScheduleEventDrag({
         dayIndex,
         startMinute,
         durationMinutes,
-        valid: validated.ok,
+        valid: validated.ok || canOverride,
+        canOverride,
         error: validated.ok ? null : validated.error,
         changed,
       }
@@ -307,6 +310,20 @@ export function useScheduleEventDrag({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isTracking, cancelDrag])
 
+  useEffect(() => {
+    if (!isTracking) return
+
+    // Prevent text selection while pressing/dragging a tile (select-none on the
+    // block alone still lets the browser highlight across the grid mid-drag).
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.userSelect = 'none'
+    window.getSelection()?.removeAllRanges()
+
+    return () => {
+      document.body.style.userSelect = previousUserSelect
+    }
+  }, [isTracking])
+
   const beginDrag = useCallback(
     (args: BeginDragArgs): boolean => {
       if (!canDragScheduleEvent(args.layout)) return false
@@ -364,9 +381,7 @@ export function useScheduleEventDrag({
 }
 
 export function canDragScheduleEvent(layout: ScheduleEventBlockLayout): boolean {
+  // Live → Move sheet. Completed stays taught history (not drag-movable).
   const status = layout.row.session.status
-  if (status === 'in_progress' || status === 'completed' || status === 'cancelled') {
-    return false
-  }
-  return true
+  return status !== 'in_progress' && status !== 'completed'
 }

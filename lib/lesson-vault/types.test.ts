@@ -112,6 +112,63 @@ describe('lesson vault store', () => {
     expect(second.cards[0]!.sentence).toBe('A seastar has five arms.')
   })
 
+  it('reuses a card from another lesson instead of adding a second one', () => {
+    const first = upsertLessonVaultCard(
+      [],
+      { ...base, word: 'river', sentence: 'The river is wide.', imageUrl: 'https://img/river.jpg' },
+      opts(),
+    )
+    expect(first.card.imageUrl).toBe('https://img/river.jpg')
+    const again = upsertLessonVaultCard(
+      first.cards,
+      {
+        ...base,
+        lessonId: 'l2',
+        lessonTitle: 'Valleys',
+        partId: 'p9',
+        partTitle: 'Paired story',
+        word: 'rivers',
+        sentence: 'Two rivers meet here.',
+        pdfPage: 40,
+      },
+      opts(),
+    )
+    expect(again.mode).toBe('updated')
+    expect(again.cards).toHaveLength(1)
+    expect(again.card.id).toBe(first.card.id)
+    expect(again.card.lessonId).toBe('l1')
+    expect(again.card.lessonTitle).toBe('Turtles')
+    expect(again.card.sentence).toBe('Two rivers meet here.')
+    expect(again.card.imageUrl).toBe('https://img/river.jpg')
+    expect(again.card.reviewStatus).toBe('unchecked')
+  })
+
+  it('collapses duplicate cards for the same word when saving again', () => {
+    const a = upsertLessonVaultCard([], { ...base, word: 'shell', sentence: 'A shell.' }, opts())
+    const b = upsertLessonVaultCard(
+      [],
+      {
+        ...base,
+        lessonId: 'l2',
+        lessonTitle: 'Beach',
+        word: 'shells',
+        sentence: 'Many shells.',
+        imageUrl: 'https://img/shell.jpg',
+      },
+      opts(),
+    )
+    const merged = upsertLessonVaultCard(
+      [...a.cards, ...b.cards],
+      { ...base, lessonId: 'l3', lessonTitle: 'Tide', word: 'shell', sentence: 'One shell.' },
+      opts(),
+    )
+    expect(merged.mode).toBe('updated')
+    expect(merged.cards).toHaveLength(1)
+    expect(merged.card.imageUrl).toBe('https://img/shell.jpg')
+    expect(merged.card.sentence).toBe('One shell.')
+    expect(merged.card.lessonId).toBe('l2')
+  })
+
   it('keeps the old sentence when the new save has none', () => {
     const first = upsertLessonVaultCard([], base, opts())
     const second = upsertLessonVaultCard(first.cards, { ...base, sentence: '' }, opts())
@@ -149,6 +206,18 @@ describe('lesson vault store', () => {
     expect(filled?.card.chinese).toBe('海星')
     expect(fillLessonVaultCardChineseIfEmpty(filled!.cards, first.card.id, '别的', 'later')).toBeNull()
     expect(fillLessonVaultCardChineseIfEmpty(first.cards, first.card.id, '   ', 'now')).toBeNull()
+  })
+
+  it('stores chinese from Translate save on create and fill-if-empty on update', () => {
+    const first = upsertLessonVaultCard([], { ...base, chinese: '  海星 ' }, opts())
+    expect(first.card.chinese).toBe('海星')
+    const again = upsertLessonVaultCard(
+      first.cards,
+      { ...base, chinese: '别的' },
+      opts(),
+    )
+    expect(again.mode).toBe('updated')
+    expect(again.card.chinese).toBe('海星')
   })
 
   it('keeps the meaning when the same word is saved again', () => {
@@ -235,12 +304,13 @@ describe('lesson vault store', () => {
     expect(pictureWordKey('tide pool!')).toBe('tide pool')
   })
 
-  it('keeps the same word in another lesson as a separate card', () => {
+  it('keeps one card when the same word is saved in another lesson', () => {
     const first = upsertLessonVaultCard([], base, opts())
-    const second = upsertLessonVaultCard(first.cards, { ...base, lessonId: 'l2' }, opts())
-    expect(second.mode).toBe('added')
+    const second = upsertLessonVaultCard(first.cards, { ...base, lessonId: 'l2', lessonTitle: 'Whales' }, opts())
+    expect(second.mode).toBe('updated')
+    expect(second.cards).toHaveLength(1)
     expect(cardsForLesson(second.cards, { bookId: 'b1', unitId: 'u1', lessonId: 'l1' })).toHaveLength(1)
-    expect(cardsForLesson(second.cards, { bookId: 'b1', unitId: 'u1', lessonId: 'l2' })).toHaveLength(1)
+    expect(cardsForLesson(second.cards, { bookId: 'b1', unitId: 'u1', lessonId: 'l2' })).toHaveLength(0)
   })
 
   it('unions a teaching week and keeps the open book first', () => {
@@ -251,12 +321,13 @@ describe('lesson vault store', () => {
       opts(),
     )
     const both = upsertLessonVaultCard(literature.cards, { ...base, word: 'friend', bookId: 'lit', unitId: 'lit-u', lessonId: 'lit-1' }, opts())
+    expect(both.cards).toHaveLength(2)
     expect(
       cardsForLessons(both.cards, [
         { bookId: 'lit', unitId: 'lit-u', lessonId: 'lit-1' },
         { bookId: 'ws', unitId: 'u1', lessonId: 'ws-1' },
       ]).map((card) => card.word),
-    ).toEqual(['river', 'friend', 'friend'])
+    ).toEqual(['river', 'friend'])
     expect(cardsForLessons(both.cards, [])).toEqual([])
   })
 
@@ -279,14 +350,23 @@ describe('lesson vault store', () => {
     expect(restoreLessonVaultCard(restored, removed.removed, removed.index)).toHaveLength(3)
   })
 
-  it('moves a card to another lesson and refuses a duplicate word there', () => {
+  it('moves a card to another lesson; saving again reuses that card', () => {
     const a = upsertLessonVaultCard([], base, opts())
     const moved = moveLessonVaultCardToLesson(a.cards, a.card.id, { lessonId: 'l2', lessonTitle: 'Whales' }, 'now')
     expect(moved.ok).toBe(true)
     if (!moved.ok) return
     expect(moved.card).toMatchObject({ lessonId: 'l2', lessonTitle: 'Whales', partTitle: '' })
     const again = upsertLessonVaultCard(moved.cards, base, opts())
-    const blocked = moveLessonVaultCardToLesson(again.cards, again.card.id, { lessonId: 'l2', lessonTitle: 'Whales' }, 'now')
+    expect(again.mode).toBe('updated')
+    expect(again.cards).toHaveLength(1)
+    expect(again.card.lessonId).toBe('l2')
+    const legacyDup = { ...again.card, id: 'legacy-dup', lessonId: 'l3', lessonTitle: 'Other' }
+    const blocked = moveLessonVaultCardToLesson(
+      [again.card, legacyDup],
+      again.card.id,
+      { lessonId: 'l3', lessonTitle: 'Other' },
+      'now',
+    )
     expect(blocked).toEqual({ ok: false, reason: 'duplicate' })
   })
 })

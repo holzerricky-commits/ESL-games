@@ -55,7 +55,8 @@ export function ClassToolDrawerShell({
       data-class-tool-drawer=""
       role="dialog"
       aria-label={ariaLabel}
-      aria-hidden={!open}
+      // inert (not aria-hidden) when closed — aria-hidden blocks focusing the search field on open.
+      inert={!open ? true : undefined}
     >
       <header className={cn('flex shrink-0 flex-col px-4 pt-3', headerExtra ? 'gap-2 pb-2' : 'pb-3')}>
         <div className="flex items-center justify-between gap-2">

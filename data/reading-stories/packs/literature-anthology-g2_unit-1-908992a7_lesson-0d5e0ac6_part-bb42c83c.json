@@ -1,0 +1,204 @@
+{
+  "storyId": "literature-anthology-g2::unit-1-908992a7::lesson-0d5e0ac6::part-bb42c83c",
+  "bookId": "literature-anthology-g2",
+  "unitId": "unit-1-908992a7",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-516931bf",
+      "label": "Puppies born",
+      "displayPage": 111,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 113,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-0d79548c",
+          "kind": "true_false",
+          "prompt": "Were the sled dogs born in the spring?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "They were born in the spring:\nfat, tumbling puppy balls\nfull of fresh puppy smell\nand puppy life.",
+          "evidenceHighlight": "They were born in the spring"
+        }
+      ]
+    },
+    {
+      "id": "stop-161de2af",
+      "label": "First snow prediction",
+      "displayPage": 115,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 117,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-24851470",
+          "kind": "mcq",
+          "prompt": "What does the narrator say she cannot wait for?",
+          "choices": [
+            "Till the first snow",
+            "Till the summer ends",
+            "Till the cart breaks",
+            "Till the older dogs leave"
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "For now, they run with older dogs.\nI can't wait till the first snow.",
+          "evidenceHighlight": "I can't wait till the first snow."
+        }
+      ]
+    },
+    {
+      "id": "stop-5dbc6fc9",
+      "label": "First solo run",
+      "displayPage": 117,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 119,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-6e1608b1",
+          "kind": "mcq",
+          "prompt": "What does Papa say the girl will love about her first solo run?",
+          "choices": [
+            "The speed and the sense of freedom",
+            "The hot sloppy stew",
+            "The quiet and the oneness with nature",
+            "The barking of the older dogs"
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "\"You will love the speed,\" Papa says, \"and the\nsense of freedom.\"",
+          "evidenceHighlight": "You will love the speed"
+        }
+      ]
+    },
+    {
+      "id": "stop-5b6d9f22",
+      "label": "Meeting the moose",
+      "displayPage": 122,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 124,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-6bac9b99",
+          "kind": "mcq",
+          "prompt": "What does the girl yell to make her dogs swerve left away from the moose?",
+          "choices": [
+            "\"Gee!\"",
+            "\"Whoa!\"",
+            "\"Hike!\"",
+            "\"Haw!\""
+          ],
+          "correctIndex": 3,
+          "correctTrue": null,
+          "evidenceSnippet": "I yell \"Haw!\" and my dogs swerve left,\naway from the moose.",
+          "evidenceHighlight": "I yell \"Haw!\""
+        }
+      ]
+    },
+    {
+      "id": "stop-d236c4b5",
+      "label": "Blinded in the storm",
+      "displayPage": 125,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 127,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-395197ba",
+          "kind": "mcq",
+          "prompt": "What does the girl mean when she says that they are \"blinded\"?",
+          "choices": [
+            "They cannot see because of the blowing snow and the storm.",
+            "They closed their eyes because of the howling wind.",
+            "They lost their way in the dark night before the storm.",
+            "The wolves scared them so much they shut their eyes."
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "No, it is the howling wind blowing the snow sideways.\nI hang on to the sled handle for dear life.\nThe storm is a hungry wolf, eating up the light.\nJust as we hit a frozen lake we are blinded.\nWe are lost.",
+          "evidenceHighlight": "The storm is a hungry wolf, eating up the light.\nJust as we hit a frozen lake we are blinded."
+        }
+      ]
+    },
+    {
+      "id": "stop-ff882b69",
+      "label": "Trusting the dogs",
+      "displayPage": 126,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 128,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-f29c4038",
+          "kind": "true_false",
+          "prompt": "Does the girl remember Papa's advice to trust the dogs to find the way?",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "But I remember what Papa says:\n\"Trust the dogs.\nThey will know the way!\"\nThe dogs are my eyes.",
+          "evidenceHighlight": "Trust the dogs."
+        }
+      ]
+    },
+    {
+      "id": "stop-d91d8054",
+      "label": "Safe home",
+      "displayPage": 129,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 131,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-01a048fa",
+          "kind": "mcq",
+          "prompt": "What does the girl finally see in the woods at the end of the story?",
+          "choices": [
+            "Lights of their cabin",
+            "A snowy owl",
+            "A moose running away",
+            "Another sled team"
+          ],
+          "correctIndex": 0,
+          "correctTrue": null,
+          "evidenceSnippet": "Then I see, beyond the long blue shadows of the spruce: lights.\nOur cabin in the woods!\nHome.",
+          "evidenceHighlight": "lights.\nOur cabin in the woods!"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-11T13:06:43.834Z",
+  "approvedAt": "2026-12-11T13:06:43.834Z",
+  "autoApprovedAt": "2026-12-11T13:06:43.834Z"
+}

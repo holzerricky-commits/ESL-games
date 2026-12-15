@@ -1,0 +1,117 @@
+{
+  "storyId": "journeys-g3-book-1::unit-3-3e7eaa87::lesson-a8d2adbd::part-023bb16c",
+  "bookId": "journeys-g3-book-1",
+  "unitId": "unit-3-3e7eaa87",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-147eabcc",
+      "label": "Making fruit salad",
+      "displayPage": 510,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 518,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-20705972",
+          "kind": "mcq",
+          "prompt": "What are Elisa and Marcos going to make?",
+          "choices": [
+            "A cake",
+            "A tropical fruit salad",
+            "Cookies",
+            "Soup"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Today, we are going to make a tropical fruit salad. This is our Tía Luisa's recipe.",
+          "evidenceHighlight": "tropical fruit salad"
+        }
+      ]
+    },
+    {
+      "id": "stop-1cabeaa9",
+      "label": "No hot oven",
+      "displayPage": 511,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 519,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-5ab1918b",
+          "kind": "true_false",
+          "prompt": "True or False: This recipe uses a hot oven.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "The best part of this recipe is that the oven stays at zero degrees. Adults don't need to be tense or worry anxiously that a child will be burned by a hot oven.",
+          "evidenceHighlight": "the oven stays at zero degrees"
+        }
+      ]
+    },
+    {
+      "id": "stop-517d7301",
+      "label": "First step: cut fruit",
+      "displayPage": 511,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 519,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-7e078e46",
+          "kind": "mcq",
+          "prompt": "What is the first step for making the fruit salad?",
+          "choices": [
+            "Stir in honey",
+            "Cut the fruit into pieces",
+            "Pour cream into a bowl",
+            "Spoon whipped cream over fruit"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Elisa: Cut the fruit into pieces. Have an adult help you.",
+          "evidenceHighlight": "Cut the fruit into pieces"
+        }
+      ]
+    },
+    {
+      "id": "stop-8a5c0856",
+      "label": "Whipped cream on top",
+      "displayPage": 512,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 520,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-4aaf94c3",
+          "kind": "true_false",
+          "prompt": "True or False: They put whipped cream on top of the fruit salad.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Marcos: Now we are ready to spoon the whipped cream over the fruit.",
+          "evidenceHighlight": "spoon the whipped cream over the fruit"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-11-12T13:03:05.358Z",
+  "approvedAt": "2026-11-12T13:03:05.358Z",
+  "autoApprovedAt": "2026-11-12T13:03:05.358Z"
+}

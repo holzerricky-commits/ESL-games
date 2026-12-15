@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { RemoveStudentDialog } from '@/components/students/remove-student-dialog'
 import {
+  isStudentFormer,
   isStudentOnBreak,
+  markStudentFormer,
   putStudentOnBreak,
   restoreStudentFromBreak,
   STUDENT_LOCAL_DATA_CHANGED_EVENT,
@@ -31,6 +33,7 @@ export function TeacherStudentDeletePanel({ studentId, studentName }: TeacherStu
   const record = getStudents().find((row) => row.id === studentId)
   void version
   const onBreak = record ? isStudentOnBreak(record) : false
+  const isFormer = record ? isStudentFormer(record) : false
 
   const handleRestore = () => {
     const result = restoreStudentFromBreak(studentId)
@@ -55,24 +58,55 @@ export function TeacherStudentDeletePanel({ studentId, studentName }: TeacherStu
     })
   }
 
+  const handleMoveToFormer = () => {
+    const confirmed = window.confirm(
+      `Move ${studentName} to former? They leave the schedule and everyday lists. History stays under Former.`,
+    )
+    if (!confirmed) return
+    const result = markStudentFormer(studentId)
+    if (!result.ok) {
+      toast({ variant: 'destructive', title: 'Could not move to former', description: result.error })
+      return
+    }
+    setVersion((v) => v + 1)
+    toast({
+      title: `${studentName} is former`,
+      description: 'Find them under Former on Students.',
+    })
+  }
+
+  const rosterHint = isFormer
+    ? `${studentName} is former — off the schedule and everyday lists, history kept.`
+    : onBreak
+      ? `${studentName} is on break — hidden from your main list, history kept.`
+      : `Put ${studentName} on break for a pause, or move them to former if they stopped.`
+
   return (
     <>
       <div className="space-y-4">
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 sm:p-5">
           <p className="text-sm font-semibold text-foreground">Roster</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {onBreak
-              ? `${studentName} is on break — hidden from your main list, history kept.`
-              : `Put ${studentName} on break to hide them without deleting history.`}
-          </p>
-          {onBreak ? (
-            <Button type="button" className="mt-4" onClick={handleRestore}>
-              Restore to active list
-            </Button>
+          <p className="mt-1 text-sm text-muted-foreground">{rosterHint}</p>
+          {isFormer || onBreak ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button type="button" onClick={handleRestore}>
+                Restore to active list
+              </Button>
+              {onBreak ? (
+                <Button type="button" variant="secondary" onClick={handleMoveToFormer}>
+                  Move to former…
+                </Button>
+              ) : null}
+            </div>
           ) : (
-            <Button type="button" variant="secondary" className="mt-4" onClick={handlePutOnBreak}>
-              Put on break
-            </Button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={handlePutOnBreak}>
+                Put on break
+              </Button>
+              <Button type="button" variant="secondary" onClick={handleMoveToFormer}>
+                Move to former…
+              </Button>
+            </div>
           )}
         </div>
 

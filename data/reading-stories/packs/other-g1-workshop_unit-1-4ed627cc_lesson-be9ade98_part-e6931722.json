@@ -1,0 +1,170 @@
+{
+  "storyId": "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-e6931722",
+  "bookId": "other-g1-workshop",
+  "unitId": "unit-1-4ed627cc",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-63021fdb",
+      "label": "Lance's mittens",
+      "displayPage": 57,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 58,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-ef4590f0",
+          "kind": "mcq",
+          "prompt": "What did Lance's mom give him for his hands?",
+          "choices": [
+            "gloves",
+            "mittens",
+            "socks",
+            "a hat"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Once upon a time, a boy named Lance went out to pick up sticks. His mom gave him nice red mittens in case his hands got cold.",
+          "evidenceHighlight": "nice red mittens"
+        }
+      ]
+    },
+    {
+      "id": "stop-b2175d82",
+      "label": "Mitten lost",
+      "displayPage": 58,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 59,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-41f1c645",
+          "kind": "true_false",
+          "prompt": "Lance kept both of his mittens safe.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "\"Take the mittens and keep them safe,\" his mom said. But as Lance left, he ran fast and lost a mitten at the edge of the wide forest.",
+          "evidenceHighlight": "lost a mitten"
+        }
+      ]
+    },
+    {
+      "id": "stop-43288250",
+      "label": "Mice find mitten",
+      "displayPage": 59,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 60,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-f6e7d8c2",
+          "kind": "mcq",
+          "prompt": "What animals first found the lost mitten?",
+          "choices": [
+            "rabbits",
+            "mice",
+            "hedgehogs",
+            "bears"
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Five mice saw the mitten. \"This is a nice place to rest,\" they said. So the happy mice went in and rested.",
+          "evidenceHighlight": "Five mice"
+        }
+      ]
+    },
+    {
+      "id": "stop-448c047c",
+      "label": "Rabbit enters",
+      "displayPage": 60,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 61,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-6bef36bd",
+          "kind": "true_false",
+          "prompt": "After the mice, a rabbit went into the mitten.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Then, a rabbit raced by. \"This is a nice place for hiding,\" she said. So the rabbit went in and hid.",
+          "evidenceHighlight": "a rabbit raced by"
+        }
+      ]
+    },
+    {
+      "id": "stop-233a2b7d",
+      "label": "Bear enters",
+      "displayPage": 62,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 63,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-b2a40b52",
+          "kind": "true_false",
+          "prompt": "A big bear also went into the mitten.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Just then, a big bear came by. \"This is a nice place to get warm,\" he said. So the big bear went in.",
+          "evidenceHighlight": "a big bear came by. \"This is a nice place to get warm,\" he said. So the big bear went in."
+        }
+      ]
+    },
+    {
+      "id": "stop-99302179",
+      "label": "Cricket wants in",
+      "displayPage": 63,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 64,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-ca862ac4",
+          "kind": "mcq",
+          "prompt": "What did the animals say when the black cricket wanted to come into the mitten?",
+          "choices": [
+            "\"Come on in!\"",
+            "\"We are full!\"",
+            "\"It is too cold.\"",
+            "\"We are sleeping.\""
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "At last, a black cricket came by. \"This is a nice place,\" he said. “We do not have any space,” said the animals in the mitten. But the black cricket went in. And just as he did...",
+          "evidenceHighlight": "“We do not have any space,” said the animals in the mitten."
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-11-13T11:39:43.058Z",
+  "approvedAt": "2026-11-13T11:39:43.058Z",
+  "autoApprovedAt": "2026-11-13T11:39:43.058Z"
+}

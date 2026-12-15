@@ -179,6 +179,12 @@ export interface InfiniteWhiteboardPanelProps extends LayerProps {
   wbStrokeCaptureEnabled?: boolean
   onWhiteboardOverlayCaps?: (caps: AnnotationCapabilities) => void
   hideSelectionContextBar?: boolean
+  onAdoptTextCreationPrefsFromStyle?: (
+    partial: Partial<import('@/lib/books/annotation-command-types').TextAnnotationCommand>,
+  ) => void
+  onAdoptTextCreationPrefsFromSelectedText?: (
+    commands: readonly import('@/lib/books/annotation-command-types').TextAnnotationCommand[],
+  ) => void
   captureRootRef: MutableRefObject<HTMLDivElement | null>
   onCapabilitiesChange: (caps: AnnotationCapabilities) => void
   onEyedropperPick: (clientX: number, clientY: number) => void
@@ -254,6 +260,8 @@ export function InfiniteWhiteboardPanel({
   wbStrokeCaptureEnabled = false,
   onWhiteboardOverlayCaps,
   hideSelectionContextBar = false,
+  onAdoptTextCreationPrefsFromStyle,
+  onAdoptTextCreationPrefsFromSelectedText,
   captureRootRef,
   onCapabilitiesChange,
   onEyedropperPick,
@@ -434,8 +442,21 @@ export function InfiniteWhiteboardPanel({
           effectivePaintContentHeightPx,
         ),
       )
+      if (onAdoptTextCreationPrefsFromSelectedText) {
+        const texts = store
+          .getState()
+          .commands.filter(
+            (c): c is TextAnnotationCommand => c.kind === 'text' && ids.has(c.id),
+          )
+        onAdoptTextCreationPrefsFromSelectedText(texts)
+      }
     },
-    [effectivePaintContentHeightPx, paintWidthPx, whiteboardSessionStoreRef],
+    [
+      effectivePaintContentHeightPx,
+      paintWidthPx,
+      whiteboardSessionStoreRef,
+      onAdoptTextCreationPrefsFromSelectedText,
+    ],
   )
 
   const penAutoGroupConnected = layerProps.penAutoGroupConnected !== false
@@ -459,7 +480,7 @@ export function InfiniteWhiteboardPanel({
         notifyStampPlacedFromCommand(cmd, { studentId })
       }
       const hint = readerBookPageNumber
-      const pageId = whiteboardSessionDoc?.activePageId
+      const pageId = store.getState().doc.activePageId
       if (pageId && typeof hint === 'number' && hint >= 1) {
         store.setLessonBoardPageBookPageHint(pageId, hint)
       }
@@ -470,7 +491,6 @@ export function InfiniteWhiteboardPanel({
       penAutoGroupConnected,
       readerBookPageNumber,
       studentId,
-      whiteboardSessionDoc?.activePageId,
       whiteboardSessionStoreRef,
     ],
   )
@@ -518,8 +538,9 @@ export function InfiniteWhiteboardPanel({
       if (!store) return
       const ids = store.getState().selectedIds
       store.patchCommands((cmds) => patchSelectedTextCommands(cmds, ids, partial))
+      onAdoptTextCreationPrefsFromStyle?.(partial)
     },
-    [whiteboardSessionStoreRef],
+    [whiteboardSessionStoreRef, onAdoptTextCreationPrefsFromStyle],
   )
 
   const patchWhiteboardSessionStickySelected = useCallback(

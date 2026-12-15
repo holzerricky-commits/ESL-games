@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   addMonths,
+  CLASS_GENERATION_MAX_DAYS,
+  daysAheadToCover,
   formatMonthLabel,
   getMonthGridDays,
   getMonthStart,
@@ -25,6 +27,21 @@ describe('month view layout helpers', () => {
     expect(formatMonthLabel(start)).toBe('July 2026')
     const next = addMonths(start, 1)
     expect(formatMonthLabel(next)).toBe('August 2026')
+  })
+
+  it('daysAheadToCover reaches past 90 days up to the generation max', () => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const far = new Date(today)
+    far.setDate(far.getDate() + 120)
+    const covered = daysAheadToCover(far)
+    expect(covered).toBeGreaterThan(90)
+    expect(covered).toBeLessThanOrEqual(CLASS_GENERATION_MAX_DAYS)
+    expect(covered).toBe(121)
+
+    const beyondMax = new Date(today)
+    beyondMax.setDate(beyondMax.getDate() + CLASS_GENERATION_MAX_DAYS + 50)
+    expect(daysAheadToCover(beyondMax)).toBe(CLASS_GENERATION_MAX_DAYS)
   })
 
   it('groupSessionsByDay buckets sessions by local date', () => {

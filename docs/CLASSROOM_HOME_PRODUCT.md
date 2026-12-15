@@ -1,24 +1,22 @@
 # Classroom home — product decisions (locked)
 
-Last updated: 2026-08-19
+Last updated: 2026-12-14
 
-**Status:** Agreed direction from the teacher plan (`tuto_classroom_home_plan_for_cursor.docx`). Implementation phases live in **`CLASSROOM_HOME_PHASED_PLAN.md`**. Do not start code until that plan’s current phase is the active ship track.
+**Status:** Live start, mid-class close, and Prepare share one dark desk. Phased ship track: **`CLASS_DESK_PHASED_PLAN.md`** (overrides older Welcome copy in this file until each phase edits it).
 
-**UI names (teacher-facing):** Classroom home · Welcome · Class · Review
-
-Teacher prep is **Prepare** on the book spread (`CLASS_PREP_DESK_PRODUCT.md`) — not this yellow screen.
+**UI names (teacher-facing):** Classroom home · Welcome · Class · Review · Prepare
 
 **Source plan:** Turn the current book-selection screen into Tuto’s classroom home. It should feel like the beginning and end of a real lesson, not simply a PDF launcher.
 
-**Related:** `PROJECT_CONTEXT.md` (book-first, class start/end moments), `MILESTONE.md`, `LESSON_HUB_AND_MULTI_BOOK_PRODUCT.md` (later multi-book lobby — not this screen), `READING_CHECKS_PRODUCT.md` (today’s wrap already shows check counts).
+**Related:** `CLASS_DESK_PHASED_PLAN.md` (desk phases), `PROJECT_CONTEXT.md` (book-first, class start/end moments), `MILESTONE.md`, `LESSON_HUB_AND_MULTI_BOOK_PRODUCT.md` (later multi-book lobby — not this screen), `READING_CHECKS_PRODUCT.md` (today’s wrap already shows check counts).
 
 ---
 
 ## Why
 
-Today the start/end screen is a warm book picker with a greeting. That is the right *place*. It is not yet a *classroom*.
+The start/end screen is the right *place*. The landing is one quiet desk on the reading mat — not a step sequence and not a dashboard.
 
-The student on screen share should immediately know: **what we are doing today**, **which book to open**, and **after class, what we just did**.
+The student on screen share should immediately know: **who they are**, **what today is** (if set), and **which book to continue**.
 
 ---
 
@@ -26,7 +24,7 @@ The student on screen share should immediately know: **what we are doing today**
 
 - **You (the teacher)** operating the app on a call while screen-sharing.
 - The student **sees** Welcome and Review. They do not operate the app in v1.
-- **Prepare** opens the **book spread** (clock off), not this stage.
+- **Prepare** uses the **same desk** to edit warm-up words, letter mask, and Chinese. It does not play the student warm-up sequence. Opening the book from Prepare is still **Continue** (clock off).
 - Not a learner-owned dashboard. Not a dense analytics page.
 
 ---
@@ -35,13 +33,13 @@ The student on screen share should immediately know: **what we are doing today**
 
 | State | Student-facing job | When |
 |-------|--------------------|------|
-| **Welcome** | Let’s begin. | After Start class / Enter / auto-start. |
-| **Class** | Let’s teach. | Book / board open. Mid-class book shelf stays a picker, not a second product. |
+| **Welcome** | Let’s begin. | After Start class / Enter / auto-start, and when closing the book mid-class. |
+| **Class** | Let’s teach. | Book / board open. |
 | **Review** | Look what we accomplished. | After you confirm End class, before Done returns you to the roster. |
 
-Prep is **not** a yellow state. Prepare opens the book, clock off. Notes live on the student Classes tab.
+**Prepare** lands on the same desk face (teacher edits only). Notes live on the student Classes tab.
 
-All three share the **same visual language** (warm yellow world, book covers, Tuto’s friendly identity). Class itself stays out of the way once the book is open.
+All three share the **same visual language** as the open-book teaching desk (reading mat, book covers, light text on dark). Class itself stays out of the way once the book is open.
 
 Do **not** rebuild the book viewer as part of this track.
 
@@ -49,9 +47,9 @@ Do **not** rebuild the book viewer as part of this track.
 
 ## Preserve what already works
 
-- Warm yellow background and friendly atmosphere. Better for children than the dark textbook world.
+- Same reading mat as the open book so Welcome / Class / Review feel like one desk.
 - Book covers as the main entry into teaching materials.
-- Clean, uncluttered layout.
+- Clean, uncluttered layout (no cream dashboard cards).
 - Existing open-book behavior (today’s book hint, last page, shortcuts).
 - Existing first-class vs welcome-back greeting.
 - Existing Review goodbye + reading-check counts (when any were marked).
@@ -63,96 +61,54 @@ Do **not** rebuild the book viewer as part of this track.
 
 | Decision | Choice |
 |----------|--------|
-| Mental model | One **classroom home**, three states: Prep → Class → Review |
-| Visual identity | Keep the **warm yellow** start/end world. Do not replace it with the dark teaching shell or a SaaS dashboard. |
-| Main action | Open / Continue the relevant book |
-| Information density | Compact. Content and actions beat decoration. |
-| Greeting | Personal, short, **secondary** to today’s lesson |
-| Progress | Lightweight continuity (“last time”, streak, a few review words) — never a wall of stats |
+| Mental model | One **classroom home**: Welcome desk → Class → Review wrap |
+| Visual identity | Teaching **reading mat** (`#1a1a1a` soft center light). Lesson header + door band; amber **Continue** accent only. No gold wallpaper, no cards-in-cards, no tool grid. |
+| Main action | **Continue** opens today’s book at the saved page |
+| Information density | Compact. Empty lines collapse. Plenty of empty mat. |
+| Greeting | One line, white, screen-share readable — not a hero |
+| Warm-up / Extra practice | Quiet muted text on the desk, only when content exists |
 | Honesty | Only show numbers and “you learned X” when the app actually knows. Prefer hide over invent. |
-| Age | One product. Younger students: simpler words + optional icons. Older: tighter copy. Not two apps. |
-| Lesson Hub | **Not this track.** Hub / carousel / Focus-Dock-Park stays deferred. This home is the near-term start/end screen. |
+| Age | One product. Younger students: simpler words. Older: tighter copy. Not two apps. |
+| Lesson Hub | **Not this track.** Hub / carousel / Focus-Dock-Park stays deferred. |
 
 ---
 
-## Welcome — student stage
+## Welcome — the desk
 
-**Hierarchy** (top to bottom):
+**Visual layout:** Lesson header + optional door band on the open-book reading mat. Type is Nunito Sans. Greeting is one quiet white line — secondary to the lesson. Optional today line is muted (`#b8b8bb`). **Header:** cover beside short meta + amber **Continue** (mid-size cover; book title; lesson · page). **Below:** Warm-up / Extra practice as a horizontal row of clear secondary door tiles only when content exists; band omits when empty. Still not amber. **Exit** stays top left. Screen-share: name → cover → **Continue**.
 
-1. Welcome / context (student-centered greeting — never the word “Prep”)
-2. Today’s lesson
-3. What we will learn
-4. Continue / open the relevant book
-5. Other available books
-6. Lightweight progress and continuity (Last time · streak)
+**Not a step sequence.** The old “What do you remember from last time?” landing is gone.
 
-The student should immediately understand **what today’s class is about** and why they are here.
+**Information on the desk:**
 
-### Greeting and dynamic messages
+1. Greeting — `Welcome back, {first name}.` First class: `Welcome, {first name}.` (No name: `Welcome.` / `Welcome back.`)
+2. One today line, only if it exists
+3. Today’s cover (mid-size where the spread will open)
+4. **Continue** — opens that book at the saved page
+5. **Warm-up** — muted text, only when last time left real words or a sentence
+6. **Extra practice** — muted text, only when a practice sheet is unfinished
 
-Replace giant **Prep** as the primary visual with a student-centered greeting. The shared title is **Welcome** / **Welcome back** (or a later seasonal/milestone line). Never put “Prep” in that title.
+### Warm-up
 
-Examples (keep short):
+Quiet text on the desk. Opens the existing word cards and (when present) the cloze sentence full screen. Leaving it returns to the desk. It does **not** open the book.
 
-- Normal: “Welcome back, Ella! Ready for another English adventure?”
-- Birthday: “Happy Birthday, Ella!”
-- Chinese New Year / Christmas / other relevant holidays: a short tasteful seasonal line
-- After a long break: “Welcome back! Let’s see what you remember!”
-- Milestone: “You’ve learned 100 new words with Tuto!” — **only if word history is real**
+### Extra practice
 
-Other positive moments can come from actual learning history later.
+Quiet text on the desk when a sheet is unfinished. Opens the existing sheet stage. **Back to book** from the sheet stays.
 
-Messages stay **secondary** to the lesson information. Alive, not the main attraction. Do not make every contextual message visually loud.
+### Prepare on this desk
 
-### Today’s lesson / learning goals
-
-A compact block of what this class is for. Glanceable. This screen only shows filled lines.
-
-Suggested lines (hide any that are empty):
-
-- Vocabulary — e.g. 8 new food words
-- Grammar — e.g. I like / I don’t like
-- Speaking — e.g. talk about favourite food
-- Listening — e.g. understand a short conversation
-
-Younger students: simpler wording and optional icons.
-
-Prefer filling this from **prep you already save** for the class (priorities / notes / words to revisit). Do not invent a second prep system if those fields can drive the card.
-
-### Book cards and Continue
-
-Make covers more useful without stuffing them with chrome.
-
-- Cover, title, current unit/lesson, last opened page
-- Clear **Continue** / **Open**
-- If there is an obvious current lesson, put a **Continue lesson** card above the general library
-
-### Continuity from the previous class
-
-Welcome should remember the last class.
-
-- Small **Last time** line — e.g. recap note, or “You practiced these words”
-- 1–3 items that need review (words that still need practice), if any exist
-- Use that to introduce today naturally
-- Do not overwhelm with analytics
-
-Goal: every class feels like part of a journey, not an isolated session.
+Same desk face. The teacher edits warm-up words, letter mask, and Chinese from the warm-up stage. Prepare does not autoplay the student sequence. Streak and other-book library are not on this landing.
 
 ### Class streak
 
-A tasteful attendance habit — **completed classes in a row**, not app logins.
-
-- Small rewarding chip, e.g. 7 classes in a row
-- Celebrate milestones without turning Tuto into a game
-- **Never shame** when a streak breaks
-- Gentle copy such as “Keep your streak going!” only when the streak is alive
-- Also show on Review so finishing class feels meaningful
+Streak stays on **Review** (end-of-class wrap), not on the Welcome desk.
 
 ---
 
 ## Review — End class state
 
-After End class, return to the **same** classroom home, transformed into a concise recap.
+After End class, return to the **same** classroom home, transformed into a concise recap. Unchanged by the desk track.
 
 **Student-facing hierarchy:**
 
@@ -187,16 +143,17 @@ Existing reading-check wrap counts stay. Expand them into this recap — do not 
 Once a book is open: **get out of the way**.
 
 - Book / board / split workspace with the usual thin classroom controls
-- Mid-class book shelf is for switching materials **after Close**; in-overlay book chips are `CLASS_SOURCE_STRIP_PRODUCT.md`
+- Mid-class close returns to the **Welcome desk** (same page waiting), not a step sequence
+- In-overlay book chips are `CLASS_SOURCE_STRIP_PRODUCT.md` (later desk phases trim that row)
 - Do not hang celebrations, streak popups, or recap chrome over the open book
 
 ---
 
 ## Visual and UX principles
 
-- Warm, friendly, premium — not childish, not corporate
+- Match the open-book desk, not a new visual language
 - Comfortable scale; avoid oversized controls
-- Use whitespace on purpose, but reduce the current empty-stage feeling
+- Plenty of empty mat on purpose
 - Prioritize content and actions over decoration
 - Same type, spacing, radii, icons, and interaction language as the rest of Tuto
 - When books are present, the **book remains the strongest visual**
@@ -219,15 +176,15 @@ One product; adapt density and language. Do not fork into two designs.
 
 ## What NOT to do
 
-- Do not use this screen as the teaching-prep desk (Prepare opens the book)
+- Do not make Welcome a multi-step ceremony again
 - Do not put scan / generate / approve here
 - Do not turn Welcome into a generic SaaS dashboard
 - Do not cover the screen with analytics
-- Do not make the greeting larger than the actual lesson information
+- Do not make the greeting a hero that overpowers **Continue**
 - Do not add gamification everywhere
-- Do not replace the warm identity with a cold corporate interface
+- Do not invent a second full-screen gold world separate from the teaching desk
 - Do not redesign the book viewer as part of this task
-- Do not make every contextual message visually loud
+- Do not make Warm-up / Extra practice into pills or icon rows
 - Do not invent progress (“8 new words”, “100 words learned”) the app did not record
 - Do not build Lesson Hub, map-behind-book, or RPG loot on this screen
 - Do not shame a broken streak
@@ -236,16 +193,15 @@ One product; adapt density and language. Do not fork into two designs.
 
 ## Definition of success
 
-- A student immediately knows what today’s class is about
-- A student can open the correct book/lesson without searching
-- The teacher sees a useful starting point rather than an empty launcher
-- The screen feels personal without becoming distracting
-- The student sees tangible evidence of progress from previous classes (when we have it)
-- Completing a class feels rewarding through Review
+- Live start and mid-class close land on the desk, not steps 1–4
+- A student can open the correct book with **Continue** without searching
+- Warm-up opens and returns to the desk without opening the book
+- Unfinished Extra practice is reachable from the desk
+- Prepare edits warm-up on the desk without playing the student sequence
+- Completing a class still feels rewarding through Review
 - Welcome, Class, and Review feel like one coherent Tuto experience
-- The implementation feels like an evolution of the existing product, not a disconnected redesign
 
-**Design direction in one sentence:** Make Tuto feel like a personal classroom: the yellow screen tells the student what they are about to learn, during class it gets out of the way, and after class it shows them what they achieved. Teacher prep is a separate desk.
+**Design direction in one sentence:** Make Tuto feel like one classroom desk: Welcome is the book closed on the teaching mat, class opens the spread, and Review returns to the same desk with what they achieved. Prepare uses that same closed-book desk for warm-up edits.
 
 ---
 
@@ -253,18 +209,28 @@ One product; adapt density and language. Do not fork into two designs.
 
 | Track | Relationship |
 |-------|----------------|
-| **Current welcome / wrap screen** | This *is* that screen, grown up. Evolve it; do not replace the route. |
-| **Lesson Hub** | Later, larger lobby (carousel, two-book Focus/Dock/Park). Do not build a second welcome popup. If Hub ships later, it should reuse this home’s greeting / streak / last-time — not fork them. |
+| **Class desk phases** | `CLASS_DESK_PHASED_PLAN.md` — Phase 1 ships this desk; later phases trim the open-book row and past-class cards. |
+| **Current welcome / wrap screen** | This *is* that screen. Evolve it; do not replace the route. |
+| **Lesson Hub** | Later, larger lobby (carousel, two-book Focus/Dock/Park). Do not build a second welcome popup. |
 | **Student home** | Roster and teacher page per kid. Classroom home is the **live lesson** stage (Welcome / Wrap), not the roster. |
-| **Prepare** | Opens the book spread, clock off. Not this yellow screen. |
+| **Prepare** | Same desk as Welcome for warm-up edits; **Continue** opens the book with clock off. |
 | **Reading checks / book exercises** | Feed honest “your answers” into Review. Do not merge those products into this screen. |
-| **Student knowledge (vocab bank)** | Unlocks richer “you learned / words to review.” Until then, Last time can use recap notes + the thin word-review list. |
-| **AI lesson prep** | Can later draft today’s goals. v1 goals are teacher-typed or pulled from saved prep. |
+| **Student knowledge (vocab bank)** | Unlocks richer “you learned / words to review.” Warm-up uses vault soft words when present. |
+| **AI lesson prep** | Can later draft today’s goals. v1 today line is pulled from saved prep. |
 
 ---
 
 ## Changelog
 
+- **2026-12-14** — Desk header + door band: cover/meta/Continue on top; Warm-up / Extra practice horizontal band below.
+- **2026-12-14** — Stronger desk doors: brighter secondary tiles; Continue stays only amber CTA.
+- **2026-12-14** — Door icons / polish (Phase 1.5B): Warm-up and Extra practice as icon + label quiet tiles (`CLASS_DESK_PHASED_PLAN.md`).
+- **2026-12-14** — Two-column desk skeleton (Phase 1.5A): lesson left, doors right; empty doors collapse (`CLASS_DESK_PHASED_PLAN.md`).
+- **2026-12-14** — Desk hierarchy absorbed into left column: quieter greeting; cover + two-line meta + **Continue**.
+- **2026-12-14** — Welcome is the dark desk (greeting, optional today line, cover, **Continue**, optional Warm-up / Extra practice). Prepare uses the same desk. Step sequence and “What do you remember…” landing retired (`CLASS_DESK_PHASED_PLAN.md` Phase 1).
+- **2026-11-05** — Welcome continuity-first: warm-up tokens + today/last lead; mid-size book Continue CTA. Giant hero cover retired.
+- **2026-11-05** — Welcome cover-centered desk + mat-native soft tokens; two-pane rail retired.
+- **2026-11-05** — Welcome / Wrap / mid-class shelf use the teaching reading mat (cover-led, no cream cards). Full-bleed gold world retired.
 - **2026-09-16** — Prepare opens the book, not a teacher desk. Yellow stays Welcome / Wrap.
 - **2026-08-19** — Split: yellow home is Welcome / Wrap. Teacher desk is Today’s class (`CLASS_PREP_DESK_PRODUCT.md`).
 - **2026-08-19** — End-class Review recap on the yellow home (Phase 4). Compact scores; no teacher notes on the shared goodbye.

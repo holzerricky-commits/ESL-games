@@ -18,6 +18,9 @@ export function ClassroomHomeReviewCard({ review }: { review: ClassroomHomeRevie
           {practicedText}
         </p>
       ) : null}
+      {review.extraPracticeLine ? (
+        <p className="book-launch-review__row">{review.extraPracticeLine}</p>
+      ) : null}
       {review.learnedWords.length > 0 ? (
         <p className="book-launch-review__row">
           <span>You learned</span>

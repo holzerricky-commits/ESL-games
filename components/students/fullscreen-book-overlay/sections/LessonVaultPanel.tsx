@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Play, Settings, Vault, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Play, Settings, Trash2, Vault, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,8 +51,13 @@ type LessonVaultPanelProps = {
   onShowPageLesson: () => void
   onOpenReview: () => void
   onPictureFile: (card: LessonVaultCard, file: Blob) => Promise<boolean>
+  /** Hard-remove a card; toast Undo comes from the caller. */
+  onDeleteCard: (cardId: string) => boolean
   /** Cards with an automatic picture search running. */
   findingIds: ReadonlySet<string>
+  /** Request peek of this card once the drawer is open; parent clears via onFocusCardConsumed. */
+  focusCardId?: string | null
+  onFocusCardConsumed?: () => void
 }
 
 const NAV_BTN =
@@ -89,7 +94,10 @@ export function LessonVaultPanel({
   onShowPageLesson,
   onOpenReview,
   onPictureFile,
+  onDeleteCard,
   findingIds,
+  focusCardId = null,
+  onFocusCardConsumed,
 }: LessonVaultPanelProps) {
   const [openCardId, setOpenCardId] = useState<string | null>(null)
   const [peekFlipped, setPeekFlipped] = useState(false)
@@ -98,6 +106,14 @@ export function LessonVaultPanel({
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set())
   const pasteTargetIdRef = useRef<string | null>(null)
   const wordDrag = useSyncExternalStore(subscribeVaultDrag, getVaultDrag, () => null)
+
+  function deleteCard(cardId: string) {
+    if (!onDeleteCard(cardId)) return
+    if (openCardId === cardId) {
+      setOpenCardId(null)
+      setPeekFlipped(false)
+    }
+  }
 
   function toggleShowChinese(next: boolean) {
     writeLessonVaultShowChinese(next)
@@ -185,6 +201,24 @@ export function LessonVaultPanel({
     // sectionKeys / pagePartId from this render; do not re-run when cards alone change.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lesson/open are the intentional triggers
   }, [open, viewedLesson?.id, collapsedForPagePart])
+
+  /** Parent-requested peek (e.g. vocab callout Open card). Runs after lesson-change clear. */
+  useEffect(() => {
+    if (!open || !focusCardId) return
+    const card =
+      cards.find((c) => c.id === focusCardId) ?? lessonAllCards.find((c) => c.id === focusCardId) ?? null
+    if (!card) return
+    const sectionKey = card.partId.trim() || 'other'
+    setCollapsedSectionIds((prev) => {
+      if (!prev.has(sectionKey)) return prev
+      const next = new Set(prev)
+      next.delete(sectionKey)
+      return next
+    })
+    setOpenCardId(card.id)
+    setPeekFlipped(false)
+    onFocusCardConsumed?.()
+  }, [open, focusCardId, cards, lessonAllCards, onFocusCardConsumed])
 
   // Turning pages: keep the current book part open without collapsing others the teacher opened.
   useEffect(() => {
@@ -274,7 +308,10 @@ export function LessonVaultPanel({
   }, [open, openCardId])
 
   const pageIsOtherLesson = pageLesson != null && viewedLesson != null && pageLesson.id !== viewedLesson.id
-  const openCard = openCardId != null ? cards.find((c) => c.id === openCardId) : null
+  const openCard =
+    openCardId != null
+      ? (cards.find((c) => c.id === openCardId) ?? lessonAllCards.find((c) => c.id === openCardId) ?? null)
+      : null
   const canFocusStory = storyScopes.length > 1
   const focusedScope =
     viewedPartId != null ? storyScopes.find((scope) => scope.partId === viewedPartId) ?? null : null
@@ -444,18 +481,29 @@ export function LessonVaultPanel({
                   }}
                   aria-hidden
                 />
-                <button
-                  type="button"
-                  className="absolute right-2.5 top-2.5 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/25 text-[#E8DFC8]/70 ring-1 ring-white/10 hover:bg-black/40 hover:text-[#F6F2E9]"
-                  aria-label={`Close ${openCard.word}`}
-                  title="Close"
-                  onClick={() => {
-                    setOpenCardId(null)
-                    setPeekFlipped(false)
-                  }}
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
+                <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/25 text-[#E8DFC8]/70 ring-1 ring-white/10 hover:bg-rose-500/25 hover:text-rose-200"
+                    aria-label={`Delete ${openCard.word}`}
+                    title="Delete from vault"
+                    onClick={() => deleteCard(openCard.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/25 text-[#E8DFC8]/70 ring-1 ring-white/10 hover:bg-black/40 hover:text-[#F6F2E9]"
+                    aria-label={`Close ${openCard.word}`}
+                    title="Close"
+                    onClick={() => {
+                      setOpenCardId(null)
+                      setPeekFlipped(false)
+                    }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </div>
                 <div className="relative flex w-full justify-center px-4 py-4">
                   <div className="rounded-[18px] p-1 shadow-[0_18px_40px_rgba(0,0,0,0.45),0_0_0_1px_rgba(232,223,200,0.12)]">
                     <VaultFlashcard
@@ -479,7 +527,7 @@ export function LessonVaultPanel({
             >
               {!openCard ? (
                 <p className="pb-2 text-xs text-white/35">
-                  Open a word to peek · hover + Ctrl+V to paste · edit in Review
+                  Open a word to peek · hover trash to delete · edit in Review
                 </p>
               ) : null}
               {focusedScope ? (
@@ -549,6 +597,7 @@ export function LessonVaultPanel({
                                   pictureBusy={busyIds.has(card.id)}
                                   finding={findingIds.has(card.id)}
                                   fresh={freshIds.has(card.id)}
+                                  onDelete={() => deleteCard(card.id)}
                                 />
                               </li>
                             )

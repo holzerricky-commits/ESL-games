@@ -3,7 +3,7 @@ import { isInkSessionPageFlushEnabled } from '@/lib/books/ink-session-flush-gate
 import { projectSpreadSessionToOwnerPages } from '@/lib/books/spread-session-commit'
 import { saveSpreadSessionCheckpoint, type SpreadSessionStorageAdapter } from '@/lib/books/spread-session-storage'
 import type { SpreadSessionDocument, SpreadSessionKey } from '@/lib/books/spread-session-types'
-import type { SpreadInkLayout } from '@/lib/books/spread-stroke-split'
+import { spreadInkLayoutIsMeasured, type SpreadInkLayout } from '@/lib/books/spread-stroke-split'
 
 export type FlushSpreadSessionToPagesParams = {
   doc: SpreadSessionDocument
@@ -47,10 +47,16 @@ export function flushSpreadSessionDocumentToPageStorage({
 }: FlushSpreadSessionToPagesParams): void {
   if (!storageReady) return
   if (!isInkSessionPageFlushEnabled()) return
+  // A 0×0 layout maps every point to the origin and makes the right page look empty.
+  if (!spreadInkLayoutIsMeasured(layout)) return
   const pages = { leftPage: key.leftPage, rightPage: key.rightPage }
   const lastPageOnly = isLastPageSpreadKey(pages)
 
+  // A fresh empty session (revision 0) has not loaded yet — do not wipe stored pages.
+  // A saved clear (revision > 0, no commands) must remove the page backup so it cannot
+  // come back on the next open.
   if (doc.commands.length === 0) {
+    if (doc.meta.revision <= 0) return
     setAnnotationsForPage(studentId, bookId, unitId, pages.leftPage, [], 'pdf')
     if (!lastPageOnly) {
       setAnnotationsForPage(studentId, bookId, unitId, pages.rightPage, [], 'pdf')
@@ -59,6 +65,7 @@ export function flushSpreadSessionDocumentToPageStorage({
   }
 
   const projected = projectSpreadSessionToOwnerPages(doc.commands, layout)
+  // Layout is measured and this session has commands, so an empty side is real.
   setAnnotationsForPage(studentId, bookId, unitId, pages.leftPage, projected.left, 'pdf')
   if (!lastPageOnly) {
     setAnnotationsForPage(studentId, bookId, unitId, pages.rightPage, projected.right, 'pdf')

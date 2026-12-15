@@ -256,7 +256,7 @@ export function todayClassStateLabel(state: TodayClassTeachingState): string {
     case 'done':
       return 'Done'
     case 'missed':
-      return 'Missed'
+      return 'No show'
     case 'cancelled':
       return 'Cancelled'
   }

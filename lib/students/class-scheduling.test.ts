@@ -25,11 +25,13 @@ import {
   validateSingleOccurrenceReschedule,
   rescheduleSingleClassOccurrence,
   createOneOffClassSession,
+  setStudentClassCharge,
   updateOneOffClassSession,
   moveClassOccurrence,
   leaveLiveClassSessionWithoutCompleting,
   cancelClassSession,
   cancelClassOccurrence,
+  eraseClassOccurrence,
   clearScheduledClassesInDateRange,
   clearStudentClassesInDateRange,
   removeStudentFromCalendar,
@@ -69,6 +71,8 @@ import {
   resolveStudentSectionAtMappedBookPage,
   updateStudentCurriculumBookStart,
   getStudentCurriculumBookStart,
+  getStudentBookPlaces,
+  setStudentNextClassStartAtPdfPage,
   resolveClassEndBookmark,
   getSpotlightClassSessionId,
   updateStudentClassSelectedSection,
@@ -80,11 +84,13 @@ import {
   resolveBookOverlayClassSessionId,
   pruneOrphanWeeklySlots,
   putStudentOnBreak,
+  markStudentFormer,
   restoreStudentFromBreak,
   deleteStudentPermanently,
 } from '@/lib/students/selectors'
 import type { BookLibraryPayload } from '@/lib/books/types'
 import { saveUnitPage } from '@/lib/books/progress'
+import { wallClockInZone } from '@/lib/schedule/zoned-time'
 import type { StudentClassSession, StudentRecord } from '@/lib/types'
 class LocalStorageMock {
   private map = new Map<string, string>()
@@ -116,12 +122,18 @@ class LocalStorageMock {
 
 function seedStudent(overrides: Partial<StudentRecord> = {}): StudentRecord {
   const nowIso = '2026-04-20T10:00:00.000Z'
+  // Match device zone so weekly slot upserts keep wall-clock minutes identical in tests.
+  const deviceTimeZone =
+    typeof Intl !== 'undefined'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+      : 'UTC'
   return {
     id: 'student-1',
     name: 'Lina',
     createdAt: nowIso,
     updatedAt: nowIso,
     assignedQuizIds: [],
+    timeZone: deviceTimeZone,
     ...overrides,
   }
 }
@@ -342,6 +354,38 @@ describe('class sessions and outcomes', () => {
 })
 
 describe('weekly schedule slots and rolling generation', () => {
+  it('stores weekly slots in the student timezone and keeps China wall clock stable', () => {
+    saveStudents([seedStudent({ timeZone: 'Asia/Shanghai' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 8 * 60,
+      endMinute: 20 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    // Persisted pattern is student-anchored (may differ from device day/minute near midnight).
+    expect(slot.assignment.startMinute % 30).toBe(0)
+
+    generateScheduledClassesWindow(30)
+    const sessions = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(sessions.length).toBeGreaterThan(0)
+    for (const session of sessions) {
+      const wall = wallClockInZone(session.scheduledFor, 'Asia/Shanghai')
+      expect(wall?.startMinute).toBe(slot.assignment.startMinute)
+      expect(wall?.dayOfWeek).toBe(slot.assignment.dayOfWeek)
+    }
+  })
+
   it('prevents overlapping slots and supports 60-minute assignment', () => {
     saveStudents([seedStudent()])
     saveTeacherWeeklyScheduleConfig({
@@ -395,6 +439,49 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(secondPass[0]?.durationMin).toBe(60)
     expect(secondPass[0]?.sourceSlotId).toBe(slot.assignment.id)
     expect(secondPass[0]?.plannedVocabulary).toEqual([])
+  })
+
+  it('materializes weekly classes beyond 90 days without duplicates', () => {
+    saveStudents([seedStudent()])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 12 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 60,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    generateScheduledClassesWindow(120)
+    const firstPass = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(firstPass.length).toBeGreaterThan(12)
+
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const farStart = new Date(today)
+    farStart.setDate(farStart.getDate() + 100)
+    const farEnd = new Date(today)
+    farEnd.setDate(farEnd.getDate() + 120)
+    const farRows = getClassSessionsForDateRange(farStart, farEnd, { daysAhead: 120 }).filter(
+      (row) => row.session.sourceSlotId === slot.assignment.id,
+    )
+    expect(farRows.length).toBeGreaterThan(0)
+
+    generateScheduledClassesWindow(120)
+    const secondPass = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(secondPass.length).toBe(firstPass.length)
+    const ids = secondPass.map((row) => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('removes weekly slots when a student is deleted', () => {
@@ -490,7 +577,7 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(overlap.ok).toBe(false)
   })
 
-  it('removeWeeklySlotAssignment cancels future linked sessions', () => {
+  it('removeWeeklySlotAssignment archives future linked sessions as cancelled', () => {
     saveStudents([seedStudent()])
     saveTeacherWeeklyScheduleConfig({
       workingDays: [1],
@@ -513,16 +600,65 @@ describe('weekly schedule slots and rolling generation', () => {
     const removed = removeWeeklySlotAssignment(slot.assignment.id)
     expect(removed.ok).toBe(true)
     const after = getStudentScheduledClasses('student-1').filter(
-      (s) => s.sourceSlotId === slot.assignment.id && s.status === 'planned',
+      (s) => s.sourceSlotId === slot.assignment.id,
     )
-    expect(after).toHaveLength(0)
-    const cancelled = getStudentScheduledClasses('student-1').filter(
-      (s) => s.sourceSlotId === slot.assignment.id && s.status === 'cancelled',
-    )
-    expect(cancelled.length).toBeGreaterThan(0)
+    expect(after.length).toBe(before.length)
+    expect(after.every((s) => s.status === 'cancelled')).toBe(true)
+    expect(after.some((s) => s.status === 'planned')).toBe(false)
   })
 
-  it('getClassSessionsForDateRange returns sessions in range and excludes completed/cancelled', () => {
+  it('updateWeeklySlotAssignment archives old-day sessions as cancelled and regenerates the new day', () => {
+    saveStudents([seedStudent()])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 3],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    generateScheduledClassesWindow(30)
+    const before = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(before.length).toBeGreaterThan(0)
+    const originalLocal = localDateKey(new Date(before[0]!.scheduledFor))
+
+    const updated = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 3,
+      startMinute: 11 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(updated.ok).toBe(true)
+
+    const cancelled = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'cancelled',
+    )
+    expect(cancelled.length).toBe(before.length)
+
+    const onOldMonday = getStudentScheduledClasses('student-1').filter(
+      (row) =>
+        row.sourceSlotId === slot.assignment.id &&
+        localDateKey(new Date(row.scheduledFor)) === originalLocal,
+    )
+    expect(onOldMonday.length).toBeGreaterThan(0)
+    expect(onOldMonday.every((row) => row.status === 'cancelled')).toBe(true)
+
+    const onWednesday = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && new Date(row.scheduledFor).getDay() === 3,
+    )
+    expect(onWednesday.some((row) => row.status === 'planned')).toBe(true)
+  })
+
+  it('getClassSessionsForDateRange returns sessions in range and excludes completed/cancelled by default', () => {
     saveStudents([seedStudent()])
     const inRange = upsertStudentClassSession('student-1', {
       title: 'In range',
@@ -539,13 +675,28 @@ describe('weekly schedule slots and rolling generation', () => {
       scheduledFor: '2026-07-09T10:00:00',
       durationMin: 45,
     })
-    expect(inRange.ok && outOfRange.ok && completed.ok).toBe(true)
-    if (!inRange.ok || !outOfRange.ok || !completed.ok) return
+    const cancelledInRange = upsertStudentClassSession('student-1', {
+      title: 'Cancelled in range',
+      scheduledFor: '2026-07-10T10:00:00',
+      durationMin: 45,
+    })
+    expect(inRange.ok && outOfRange.ok && completed.ok && cancelledInRange.ok).toBe(true)
+    if (!inRange.ok || !outOfRange.ok || !completed.ok || !cancelledInRange.ok) return
     transitionStudentClassStatus('student-1', completed.session.id, 'completed')
     transitionStudentClassStatus('student-1', outOfRange.session.id, 'cancelled')
+    transitionStudentClassStatus('student-1', cancelledInRange.session.id, 'cancelled')
 
     const rows = getClassSessionsForDateRange(new Date(2026, 6, 6), new Date(2026, 6, 12))
     expect(rows.map((row) => row.session.title)).toEqual(['In range'])
+
+    const withClosed = getClassSessionsForDateRange(new Date(2026, 6, 6), new Date(2026, 6, 12), {
+      includeClosedStatuses: true,
+    })
+    expect(withClosed.map((row) => row.session.title)).toEqual([
+      'In range',
+      'Done',
+      'Cancelled in range',
+    ])
   })
 
   it('rescheduleSingleClassOccurrence moves one class and skips regeneration on that date', () => {
@@ -663,6 +814,45 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error).toMatch(/Unavailable/i)
+    expect(result.canOverride).toBe(true)
+    expect(result.blockReason).toBe('day')
+  })
+
+  it('validateSingleOccurrenceReschedule allows Off days with override', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const sunday = new Date(2026, 6, 5, 0, 0, 0, 0)
+    const result = validateSingleOccurrenceReschedule('student-1', null, sunday, 10 * 60, 30, {
+      allowOutsideTeachingAvailability: true,
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('validateSingleOccurrenceReschedule soft-blocks outside teaching hours', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const blocked = validateSingleOccurrenceReschedule('student-1', null, monday, 16 * 60 + 30, 60)
+    expect(blocked.ok).toBe(false)
+    if (blocked.ok) return
+    expect(blocked.error).toMatch(/teaching hours/i)
+    expect(blocked.canOverride).toBe(true)
+    expect(blocked.blockReason).toBe('hours')
+
+    const allowed = validateSingleOccurrenceReschedule('student-1', null, monday, 16 * 60 + 30, 60, {
+      allowOutsideTeachingAvailability: true,
+    })
+    expect(allowed.ok).toBe(true)
   })
 
   it('upsertWeeklySlotAssignment rejects days marked Off', () => {
@@ -682,6 +872,25 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error).toMatch(/Unavailable/i)
+    expect(result.canOverride).toBe(true)
+  })
+
+  it('upsertWeeklySlotAssignment allows Off days with override', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const result = upsertWeeklySlotAssignment({
+      dayOfWeek: 0,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+      allowOutsideTeachingAvailability: true,
+    })
+    expect(result.ok).toBe(true)
   })
 
   it('createOneOffClassSession adds a session without sourceSlotId', () => {
@@ -699,6 +908,101 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(created.session.sourceSlotId).toBeUndefined()
     const sessions = getStudentScheduledClasses('student-1')
     expect(sessions.some((row) => row.id === created.session.id)).toBe(true)
+  })
+
+  it('createOneOffClassSession keeps gift and demo flags through sanitize', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 12 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const created = createOneOffClassSession('student-1', monday, 10 * 60, 30, {
+      chargeUsdCents: 0,
+      demo: true,
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    expect(created.session.chargeUsdCents).toBe(0)
+    expect(created.session.demo).toBe(true)
+    const stored = getStudentScheduledClasses('student-1').find((row) => row.id === created.session.id)
+    expect(stored?.chargeUsdCents).toBe(0)
+    expect(stored?.demo).toBe(true)
+  })
+
+  it('setStudentClassCharge marks a completed class free and refuses after it is invoiced', () => {
+    saveStudents([
+      seedStudent({
+        id: 'student-1',
+        paymentAgreement: {
+          billingGroup: 'private',
+          rateUsdCents: 1750,
+          payCurrency: 'RMB',
+          noticeHours: 24,
+        },
+      }),
+    ])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 12 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const created = createOneOffClassSession('student-1', monday, 10 * 60, 30)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    expect(transitionStudentClassStatus('student-1', created.session.id, 'completed').ok).toBe(true)
+
+    expect(setStudentClassCharge('student-1', created.session.id, 0)).toEqual({ ok: true })
+    expect(getStudentScheduledClasses('student-1').find((row) => row.id === created.session.id)?.chargeUsdCents).toBe(0)
+
+    expect(setStudentClassCharge('student-1', created.session.id, 500)).toEqual({ ok: true })
+    expect(setStudentClassCharge('student-1', created.session.id, 1750)).toMatchObject({ ok: false })
+
+    // Cover the class on a sent invoice, then refuse further edits.
+    const student = getStudents().find((row) => row.id === 'student-1')
+    expect(student).toBeTruthy()
+    saveStudents([
+      {
+        ...student!,
+        paymentInvoices: [
+          {
+            number: '001',
+            status: 'sent',
+            kind: 'month',
+            monthKey: '2026-07',
+            studentName: 'Ella',
+            teacherName: 'Teacher',
+            teacherEmail: 't@example.com',
+            payCurrency: 'RMB',
+            rateUsdCents: 1750,
+            totalUsdCents: 500,
+            totalPayMinor: 3600,
+            fxRate: 7.2,
+            fxRateDate: '2026-07-01',
+            sentAt: '2026-07-01T12:00:00.000Z',
+            coveredClassIds: [created.session.id],
+            lines: [
+              {
+                monthKey: '2026-07',
+                durationMinutes: 30,
+                classCount: 1,
+                amountUsdCents: 500,
+                rateUsdCents: 500,
+                dateLabels: ['Jul 6 · 10:00 AM'],
+              },
+            ],
+          },
+        ],
+      },
+    ])
+    expect(setStudentClassCharge('student-1', created.session.id, 0)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/already on an invoice/i),
+    })
   })
 
   it('createOneOffClassSession rejects overlap with weekly slot', () => {
@@ -727,7 +1031,42 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(result.error).toContain('Other')
   })
 
-  it('createOneOffClassSession succeeds when recurring class was cancelled that date', () => {
+  it('createOneOffClassSession rejects overlap with cancelled or completed class', () => {
+    saveStudents([
+      seedStudent({ id: 'student-1' }),
+      seedStudent({ id: 'student-2', name: 'Other' }),
+    ])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 12 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    expect(monday.getDay()).toBe(1)
+    const cancelled = createOneOffClassSession('student-2', monday, 10 * 60, 30)
+    expect(cancelled.ok).toBe(true)
+    if (!cancelled.ok) return
+    expect(cancelClassSession('student-2', cancelled.session.id).ok).toBe(true)
+
+    const overCancelled = createOneOffClassSession('student-1', monday, 10 * 60, 30)
+    expect(overCancelled.ok).toBe(false)
+    if (overCancelled.ok) return
+    expect(overCancelled.error).toContain('Other')
+
+    expect(eraseClassOccurrence('student-2', cancelled.session.id).ok).toBe(true)
+    const completed = createOneOffClassSession('student-2', monday, 11 * 60, 30)
+    expect(completed.ok).toBe(true)
+    if (!completed.ok) return
+    transitionStudentClassStatus('student-2', completed.session.id, 'completed')
+
+    const overCompleted = createOneOffClassSession('student-1', monday, 11 * 60, 30)
+    expect(overCompleted.ok).toBe(false)
+    if (overCompleted.ok) return
+    expect(overCompleted.error).toContain('Other')
+  })
+
+  it('createOneOffClassSession succeeds after cancelled class is erased', () => {
     saveStudents([
       seedStudent({ id: 'student-1' }),
       seedStudent({ id: 'student-2', name: 'Other' }),
@@ -751,7 +1090,8 @@ describe('weekly schedule slots and rolling generation', () => {
     const monday = new Date(otherSession.scheduledFor)
     monday.setHours(0, 0, 0, 0)
     expect(monday.getDay()).toBe(1)
-    expect(cancelClassSession('student-2', otherSession.id).ok).toBe(true)
+    expect(cancelClassOccurrence('student-2', otherSession.id).ok).toBe(true)
+    expect(eraseClassOccurrence('student-2', otherSession.id).ok).toBe(true)
 
     const result = createOneOffClassSession('student-1', monday, 10 * 60, 30)
     expect(result.ok).toBe(true)
@@ -899,6 +1239,49 @@ describe('weekly schedule slots and rolling generation', () => {
     const restored = restoreStudentFromBreak('student-1')
     expect(restored.ok).toBe(true)
     expect(getStudentsListView().map((s) => s.id).sort()).toEqual(['student-1', 'student-2'])
+  })
+
+  it('markStudentFormer frees weekly times and stays off schedule rail input', () => {
+    saveStudents([
+      seedStudent({ id: 'student-1' }),
+      seedStudent({ id: 'student-2', name: 'Other Student' }),
+    ])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 12 * 60,
+      slotMinutes: 30,
+    })
+    upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(getWeeklySlotAssignments()).toHaveLength(1)
+
+    const former = markStudentFormer('student-1')
+    expect(former.ok).toBe(true)
+    expect(getWeeklySlotAssignments()).toHaveLength(0)
+    expect(getStudentsListView().map((s) => s.id)).toEqual(['student-2'])
+    expect(
+      getStudentsListView(undefined, { includeOnBreak: true }).find((s) => s.id === 'student-1'),
+    ).toBeUndefined()
+    const withFormer = getStudentsListView(undefined, { includeOnBreak: true, includeFormer: true })
+    expect(withFormer.find((s) => s.id === 'student-1')?.isFormer).toBe(true)
+
+    const restored = restoreStudentFromBreak('student-1')
+    expect(restored.ok).toBe(true)
+    expect(getStudentsListView().map((s) => s.id).sort()).toEqual(['student-1', 'student-2'])
+  })
+
+  it('markStudentFormer from on break only changes shelf', () => {
+    saveStudents([seedStudent({ id: 'student-1' }), seedStudent({ id: 'student-2', name: 'Other' })])
+    expect(putStudentOnBreak('student-1').ok).toBe(true)
+    expect(markStudentFormer('student-1').ok).toBe(true)
+    const row = getStudentsListView(undefined, { includeFormer: true }).find((s) => s.id === 'student-1')
+    expect(row?.isFormer).toBe(true)
+    expect(row?.isOnBreak).toBe(false)
   })
 
   it('deleteStudentPermanently clears weekly slots', () => {
@@ -1417,6 +1800,40 @@ describe('weekly schedule slots and rolling generation', () => {
     )
   })
 
+  it('reconcileFutureCompletedClassSessions reopens completed classes still in the future', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const day = new Date()
+    day.setHours(0, 0, 0, 0)
+    while (day.getDay() === 0 || day.getDay() === 6) {
+      day.setDate(day.getDate() + 1)
+    }
+    const created = createOneOffClassSession('student-1', day, 16 * 60, 30)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    const startMs = new Date(created.session.scheduledFor).getTime()
+    expect(startMs).toBeGreaterThan(Date.now() - 60_000)
+
+    // Simulate the old drag bug: keep completed while start is still ahead.
+    expect(transitionStudentClassStatus('student-1', created.session.id, 'completed').ok).toBe(true)
+    expect(getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)?.status).toBe(
+      'completed',
+    )
+
+    const beforeStart = startMs - 10 * 60_000
+    const result = reconcileClassScheduleCatchUp(beforeStart)
+    expect(result.reopened.some((row) => row.sessionId === created.session.id)).toBe(true)
+    expect(getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)?.status).toBe(
+      'planned',
+    )
+  })
+
   it('markMissedClassTaughtAnyway and reschedule from missed restore usable status', () => {
     saveStudents([seedStudent({ id: 'student-1' })])
     saveTeacherWeeklyScheduleConfig({
@@ -1464,6 +1881,36 @@ describe('weekly schedule slots and rolling generation', () => {
     const rescheduled = getStudentScheduledClasses('student-1').find((s) => s.id === other.session.id)
     expect(rescheduled?.status).toBe('planned')
     expect(localDateKey(new Date(rescheduled!.scheduledFor))).toBe(localDateKey(tomorrow))
+
+    const pastDay = new Date(day)
+    pastDay.setDate(pastDay.getDate() - 1)
+    while (pastDay.getDay() === 0 || pastDay.getDay() === 6) {
+      pastDay.setDate(pastDay.getDate() - 1)
+    }
+    const pastMissed = createOneOffClassSession('student-1', pastDay, 9 * 60, 30)
+    expect(pastMissed.ok).toBe(true)
+    if (!pastMissed.ok) return
+    reconcileClassScheduleCatchUp(new Date(pastMissed.session.scheduledFor).getTime() + 40 * 60_000)
+    expect(getStudentScheduledClasses('student-1').find((s) => s.id === pastMissed.session.id)?.status).toBe(
+      'missed',
+    )
+    const movedStillPast = moveClassOccurrence('student-1', pastMissed.session.id, pastDay, 10 * 60, 30)
+    expect(movedStillPast.ok).toBe(true)
+    const stillMissed = getStudentScheduledClasses('student-1').find((s) => s.id === pastMissed.session.id)
+    expect(stillMissed?.status).toBe('missed')
+    expect(new Date(stillMissed!.scheduledFor).getHours() * 60 + new Date(stillMissed!.scheduledFor).getMinutes()).toBe(
+      10 * 60,
+    )
+
+    const cancelled = createOneOffClassSession('student-1', day, 14 * 60, 30)
+    expect(cancelled.ok).toBe(true)
+    if (!cancelled.ok) return
+    expect(cancelClassSession('student-1', cancelled.session.id).ok).toBe(true)
+    const revived = moveClassOccurrence('student-1', cancelled.session.id, tomorrow, 14 * 60, 30)
+    expect(revived.ok).toBe(true)
+    expect(getStudentScheduledClasses('student-1').find((s) => s.id === cancelled.session.id)?.status).toBe(
+      'planned',
+    )
   })
 
   it('cancelClassOccurrence cancels weekly class and writes cancelled exception', () => {
@@ -1513,6 +1960,131 @@ describe('weekly schedule slots and rolling generation', () => {
         row.status === 'planned',
     )
     expect(recreated).toHaveLength(0)
+  })
+
+  it('eraseClassOccurrence deletes one-off with no leftover cancelled row', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const created = createOneOffClassSession('student-1', monday, 9 * 60, 30)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    const erased = eraseClassOccurrence('student-1', created.session.id)
+    expect(erased.ok).toBe(true)
+    expect(getStudentScheduledClasses('student-1').find((row) => row.id === created.session.id)).toBeUndefined()
+    expect(getStudentScheduledClasses('student-1').some((row) => row.status === 'cancelled')).toBe(false)
+  })
+
+  it('eraseClassOccurrence deletes weekly class, writes skip exception, and does not regenerate', () => {
+    saveStudents([seedStudent()])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+
+    generateScheduledClassesWindow(30)
+    const target = getStudentScheduledClasses('student-1').find(
+      (row) => row.sourceSlotId === slot.assignment.id,
+    )
+    expect(target).toBeTruthy()
+    if (!target) return
+
+    const occurrenceDate = localDateKey(new Date(target.scheduledFor))
+    const erased = eraseClassOccurrence('student-1', target.id)
+    expect(erased.ok).toBe(true)
+    expect(getStudentScheduledClasses('student-1').find((row) => row.id === target.id)).toBeUndefined()
+    expect(
+      getWeeklySlotExceptions().some(
+        (row) =>
+          row.slotId === slot.assignment.id &&
+          row.localDate === occurrenceDate &&
+          row.type === 'cancelled',
+      ),
+    ).toBe(true)
+
+    generateScheduledClassesWindow(30)
+    const recreated = getStudentScheduledClasses('student-1').filter(
+      (row) =>
+        row.sourceSlotId === slot.assignment.id &&
+        localDateKey(new Date(row.scheduledFor)) === occurrenceDate,
+    )
+    expect(recreated).toHaveLength(0)
+  })
+
+  it('eraseClassOccurrence deletes completed, missed, and cancelled past sessions', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const completed = createOneOffClassSession('student-1', monday, 9 * 60, 30)
+    const missed = createOneOffClassSession('student-1', monday, 10 * 60, 30)
+    const cancelled = createOneOffClassSession('student-1', monday, 11 * 60, 30)
+    expect(completed.ok && missed.ok && cancelled.ok).toBe(true)
+    if (!completed.ok || !missed.ok || !cancelled.ok) return
+
+    transitionStudentClassStatus('student-1', completed.session.id, 'completed')
+    transitionStudentClassStatus('student-1', missed.session.id, 'missed')
+    transitionStudentClassStatus('student-1', cancelled.session.id, 'cancelled')
+
+    expect(eraseClassOccurrence('student-1', completed.session.id).ok).toBe(true)
+    expect(eraseClassOccurrence('student-1', missed.session.id).ok).toBe(true)
+    expect(eraseClassOccurrence('student-1', cancelled.session.id).ok).toBe(true)
+
+    const remaining = getStudentScheduledClasses('student-1')
+    expect(remaining.find((row) => row.id === completed.session.id)).toBeUndefined()
+    expect(remaining.find((row) => row.id === missed.session.id)).toBeUndefined()
+    expect(remaining.find((row) => row.id === cancelled.session.id)).toBeUndefined()
+  })
+
+  it('eraseClassOccurrence from live deletes row without bookmark', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const monday = new Date(2026, 6, 6, 0, 0, 0, 0)
+    const created = createOneOffClassSession('student-1', monday, 10 * 60, 30)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    expect(startStudentClassSession('student-1', created.session.id).ok).toBe(true)
+    const live = getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)
+    expect(live?.status).toBe('in_progress')
+    expect(live?.classStartedAt).toBeTruthy()
+
+    const erased = eraseClassOccurrence('student-1', created.session.id)
+    expect(erased.ok).toBe(true)
+
+    const after = getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)
+    expect(after).toBeUndefined()
+    expect(findAppWideLiveClass()?.session.id === created.session.id).toBe(false)
+    expect(
+      getStudentScheduledClasses('student-1').some(
+        (row) => row.bookmarkAtEnd && row.id === created.session.id,
+      ),
+    ).toBe(false)
   })
 
   it('clearScheduledClassesInDateRange cancels planned sessions but keeps weekly slots', () => {
@@ -2377,6 +2949,53 @@ describe('class sessions and outcomes', () => {
     const profile = getStudentProfileView('student-1')
     expect(profile?.curriculumBookStarts?.['book-a']?.mappedPage).toBe(28)
     expect(profile?.curriculumBookStarts?.['book-b']?.mappedPage).toBe(42)
+  })
+
+  it('setStudentNextClassStartAtPdfPage pins place, start, and latest bookmark', () => {
+    saveStudents([
+      seedStudent({
+        assignedBookIds: ['book-a'],
+        assignedUnitRefs: [{ bookId: 'book-a', unitId: 'unit-1' }],
+        scheduledClasses: [
+          sessionBase({
+            id: 'class-done',
+            title: 'Past',
+            scheduledFor: '2026-04-21T10:00:00.000Z',
+            status: 'completed',
+            classEndedAt: '2026-04-21T11:00:00.000Z',
+            bookmarkAtEnd: { bookId: 'book-a', pdfPage: 12, unitId: 'unit-1' },
+          }),
+          sessionBase({
+            id: 'class-next',
+            title: 'Upcoming',
+            scheduledFor: '2026-04-28T10:00:00.000Z',
+            status: 'planned',
+          }),
+        ],
+      }),
+    ])
+    const result = setStudentNextClassStartAtPdfPage(
+      'student-1',
+      { bookId: 'book-a', unitId: 'unit-1', pdfPage: 28 },
+      miniLibraryForHeadline,
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.mappedPage).toBe(28)
+    expect(getStudentBookPlaces('student-1')['book-a']).toEqual({
+      unitId: 'unit-1',
+      pdfPage: 28,
+      updatedAt: expect.any(String),
+    })
+    expect(getStudentTeachingOpenPdfPageForBookUnit('student-1', 'book-a', 'unit-1', miniLibraryForHeadline)).toBe(
+      28,
+    )
+    const start = getStudentCurriculumBookStart('student-1', 'book-a', miniLibraryForHeadline)
+    expect(start?.unitId).toBe('unit-1')
+    expect(start?.mappedPage).toBe(28)
+    const profile = getStudentProfileView('student-1')
+    const done = profile?.scheduledClasses.find((s) => s.id === 'class-done')
+    expect(done?.bookmarkAtEnd).toEqual({ bookId: 'book-a', pdfPage: 28, unitId: 'unit-1' })
   })
 
   it('teaching sync keeps custom mapped page when unit has no startPageHint', () => {

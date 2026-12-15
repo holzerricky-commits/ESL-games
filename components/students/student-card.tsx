@@ -16,11 +16,14 @@ import {
   teacherFocusRingClass,
   teacherMenuContentClass,
   teacherQuietBtnClass,
+  teacherStatusChipClass,
+  teacherStatusChipToneClass,
 } from '@/components/teacher-chrome'
 import { resolveStudentAvatarUrl } from '@/lib/students/student-avatar-url'
 import {
   bookPageLabelForStudent,
   openHrefForStudent,
+  prepareHrefForRosterStudent,
 } from '@/lib/students/students-roster-view'
 import type { StudentListItemView } from '@/lib/students/types'
 import { cn } from '@/lib/utils'
@@ -28,9 +31,15 @@ import { cn } from '@/lib/utils'
 interface StudentCardProps {
   student: StudentListItemView
   onRemoved?: () => void
-  /** When true, show restore instead of the usual open action. */
+  /** When true, show restore instead of the usual open action (no row navigation). */
   onBreak?: boolean
+  /** Former shelf — restore + open home. */
+  isFormer?: boolean
   onRestore?: () => void
+  /** On-break rows can move to the Former shelf. */
+  onMoveToFormer?: () => void
+  /** Clock for the last-20-minutes PREPARE link. */
+  nowMs?: number
 }
 
 function initialsFromName(name: string) {
@@ -40,7 +49,7 @@ function initialsFromName(name: string) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-function StudentCardAvatar({
+function StudentListAvatar({
   studentId,
   name,
   avatarUrl,
@@ -49,25 +58,21 @@ function StudentCardAvatar({
   name: string
   avatarUrl?: string
 }) {
-  const [imageFailed, setImageFailed] = useState(false)
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const avatarSrc = resolveStudentAvatarUrl(studentId, avatarUrl)
-  const showImage = !imageFailed
 
   return (
     <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[var(--surface-3)]">
-      {showImage ? (
+      {!avatarFailed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={avatarSrc}
           alt=""
           className="h-full w-full object-cover"
-          onError={() => setImageFailed(true)}
+          onError={() => setAvatarFailed(true)}
         />
       ) : (
-        <div
-          className="chrome-avatar h-full w-full text-[11px]"
-          aria-hidden
-        >
+        <div className="chrome-avatar h-full w-full text-[11px]" aria-hidden>
           {initialsFromName(name)}
         </div>
       )}
@@ -80,10 +85,8 @@ function StatusPill({ label, tone }: { label: string; tone: 'setup' | 'break' })
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium tracking-tight',
-        tone === 'break'
-          ? 'bg-[var(--surface-3)] text-muted-foreground'
-          : 'bg-[color-mix(in_srgb,var(--brand-blue)_12%,white)] text-[var(--brand-blue)]',
+        teacherStatusChipClass,
+        tone === 'break' ? teacherStatusChipToneClass.quiet : teacherStatusChipToneClass.warn,
       )}
     >
       {label}
@@ -95,10 +98,12 @@ function RowMoreMenu({
   studentName,
   deleteOnly,
   onRemove,
+  onMoveToFormer,
 }: {
   studentName: string
   deleteOnly?: boolean
   onRemove: () => void
+  onMoveToFormer?: () => void
 }) {
   return (
     <DropdownMenu>
@@ -112,6 +117,9 @@ function RowMoreMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={teacherMenuContentClass}>
+        {onMoveToFormer ? (
+          <DropdownMenuItem onClick={onMoveToFormer}>Move to former…</DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
           <Trash2 size={14} aria-hidden />
           {deleteOnly ? 'Delete forever' : 'Remove…'}
@@ -121,50 +129,72 @@ function RowMoreMenu({
   )
 }
 
-export function StudentCard({ student, onRemoved, onBreak = false, onRestore }: StudentCardProps) {
+export function StudentCard({
+  student,
+  onRemoved,
+  onBreak = false,
+  isFormer = false,
+  onRestore,
+  onMoveToFormer,
+  nowMs = Date.now(),
+}: StudentCardProps) {
   const router = useRouter()
   const [removeOpen, setRemoveOpen] = useState(false)
   const openHref = openHrefForStudent(student)
+  const prepareHref = onBreak || isFormer ? null : prepareHrefForRosterStudent(student, nowMs)
   const bookPageLabel = bookPageLabelForStudent(student)
   const openLabel = student.needsSetup ? `Finish setup for ${student.name}` : `Open ${student.name}`
+  const canOpen = !onBreak
 
-  const metaLine = onBreak
-    ? 'History kept · weekly times freed'
-    : [student.nextClassLabel, bookPageLabel].filter(Boolean).join(' · ')
+  const metaLine = isFormer
+    ? 'History kept · off the schedule'
+    : onBreak
+      ? 'History kept · weekly times freed'
+      : [student.nextClassLabel, bookPageLabel].filter(Boolean).join(' · ')
 
   return (
     <>
       <article
         className={cn(
-          'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 chrome-motion',
-          !onBreak && 'cursor-pointer hover:bg-[var(--chrome-pill-hover)]',
-          student.needsSetup && !onBreak && 'bg-[color-mix(in_srgb,var(--brand-blue)_6%,transparent)]',
-          onBreak && 'opacity-90',
+          'group relative flex items-center gap-3 rounded-md px-2.5 py-2 chrome-motion',
+          canOpen && 'cursor-pointer hover:bg-[var(--chrome-pill-hover)]',
+          student.needsSetup && canOpen && 'bg-[color-mix(in_srgb,var(--brand-blue)_6%,transparent)]',
+          (onBreak || isFormer) && 'opacity-90',
         )}
         onClick={(event) => {
-          if (onBreak) return
+          if (!canOpen) return
           const target = event.target
           if (!(target instanceof Element)) return
           if (target.closest('a, button, [role="menuitem"]')) return
           router.push(openHref)
         }}
       >
-        {!onBreak ? (
+        {canOpen ? (
           <Link href={openHref} className="absolute inset-0 z-0 rounded-xl" aria-label={openLabel} />
         ) : null}
 
         <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-center gap-3">
-          <StudentCardAvatar studentId={student.id} name={student.name} avatarUrl={student.avatarUrl} />
+          <StudentListAvatar
+            studentId={student.id}
+            name={student.name}
+            avatarUrl={student.avatarUrl}
+          />
 
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="min-w-0 truncate text-[15px] font-semibold tracking-tight text-foreground">
                 {student.name}
               </h2>
-              {onBreak ? (
+              {isFormer ? (
+                <StatusPill label="Former" tone="break" />
+              ) : onBreak ? (
                 <StatusPill label="On break" tone="break" />
               ) : student.needsSetup ? (
                 <StatusPill label="Set up" tone="setup" />
+              ) : student.paymentMarker === 'unpaid' ? (
+                <StatusPill label="Unpaid" tone="setup" />
+              ) : student.paymentMarker === 'draft' ? (
+                <StatusPill label="Draft" tone="break" />
               ) : null}
             </div>
             <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{metaLine}</p>
@@ -172,7 +202,7 @@ export function StudentCard({ student, onRemoved, onBreak = false, onRestore }: 
         </div>
 
         <div className="relative z-[1] flex shrink-0 items-center gap-1">
-          {onBreak ? (
+          {onBreak || isFormer ? (
             <>
               <Button
                 type="button"
@@ -187,30 +217,38 @@ export function StudentCard({ student, onRemoved, onBreak = false, onRestore }: 
                 studentName={student.name}
                 deleteOnly
                 onRemove={() => setRemoveOpen(true)}
+                onMoveToFormer={onBreak ? onMoveToFormer : undefined}
               />
             </>
           ) : (
-            <div className="relative h-8 w-8">
-              <ChevronRight
-                size={16}
-                strokeWidth={1.75}
-                aria-hidden
-                className={cn(
-                  'pointer-events-none absolute inset-0 m-auto text-muted-foreground/70 transition-opacity',
-                  'opacity-0 [@media(hover:hover)]:opacity-100',
-                  '[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0',
-                )}
-              />
-              <div
-                className={cn(
-                  'absolute inset-0 transition-opacity',
-                  'opacity-100 [@media(hover:hover)]:opacity-0',
-                  '[@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100',
-                )}
-              >
-                <RowMoreMenu studentName={student.name} onRemove={() => setRemoveOpen(true)} />
+            <>
+              {prepareHref ? (
+                <Button asChild className={cn(teacherQuietBtnClass, teacherFocusRingClass)}>
+                  <Link href={prepareHref}>Prepare</Link>
+                </Button>
+              ) : null}
+              <div className="relative h-8 w-8">
+                <ChevronRight
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden
+                  className={cn(
+                    'pointer-events-none absolute inset-0 m-auto text-muted-foreground/70 transition-opacity',
+                    'opacity-0 [@media(hover:hover)]:opacity-100',
+                    '[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0',
+                  )}
+                />
+                <div
+                  className={cn(
+                    'absolute inset-0 transition-opacity',
+                    'opacity-100 [@media(hover:hover)]:opacity-0',
+                    '[@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100',
+                  )}
+                >
+                  <RowMoreMenu studentName={student.name} onRemove={() => setRemoveOpen(true)} />
+                </div>
               </div>
-            </div>
+            </>
           )}
         </div>
       </article>
@@ -221,7 +259,7 @@ export function StudentCard({ student, onRemoved, onBreak = false, onRestore }: 
         open={removeOpen}
         onOpenChange={setRemoveOpen}
         onRemoved={onRemoved}
-        deleteOnly={onBreak}
+        deleteOnly={onBreak || isFormer}
       />
     </>
   )

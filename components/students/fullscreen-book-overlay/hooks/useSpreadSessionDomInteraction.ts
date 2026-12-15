@@ -100,7 +100,7 @@ export type SpreadSessionDomConfig = {
   onDistributeVerticalSelected?: () => void
   /** After finishing a writable sticker, switch to Move so it can be adjusted. */
   onEnterSelectMode?: () => void
-  /** Move the current selection (used by Type tool drag after submit). */
+  /** Move the current selection (used by Type tool drag on a selected label). */
   onMoveSelectedBy?: (dx: number, dy: number) => void
   /** Filled in by BookSpreadSessionLayer (spread-normalized pointer mapping). */
   toNorm?: ToNormFromElement
@@ -125,19 +125,13 @@ function selectAnnotationAfterEditEnd(
 ) {
   if (!endedId || !config) return
   const cmd = config.commands.find((c) => c.id === endedId)
-  if (cmd?.kind === 'text') {
-    // Keep Type tool: select so the hand can grab/move; empty discard stays unselected.
-    const liveField =
-      typeof document !== 'undefined'
-        ? document.querySelector(`textarea[data-annotation-id="${endedId}"]`)
-        : null
-    const liveText =
-      liveField instanceof HTMLTextAreaElement ? liveField.value : cmd.text
-    if (!liveText.trim()) return
-    if (config.mode !== 'text') return
-    config.onSelectedIdsChange?.([endedId])
+  // Type tool: after submit, clear selection so the next empty tap places immediately.
+  // Context bar only when the user clicks an existing label again (double-click edits).
+  if (config.mode === 'text' && (cmd == null || cmd.kind === 'text')) {
+    config.onSelectedIdsChange?.([])
     return
   }
+  if (cmd?.kind === 'text') return
   if (cmd?.kind !== 'sticky') return
   // Empty writables are discarded on commit — never select / switch to Move.
   const liveField =
@@ -750,6 +744,15 @@ export function useSpreadSessionDomInteraction(config: SpreadSessionDomConfig | 
     }
     prevSelectEnabledRef.current = config?.selectEnabled ?? false
   }, [clearActiveEdit, config?.selectEnabled, editingId])
+
+  // LESSON BOARD (or any disabled DOM session): drop in-progress label edits; keep painted chips.
+  useEffect(() => {
+    if (enabled) return
+    if (editingId == null && focusNewId == null && !selectTextEditActive) return
+    setSelectTextEditActive(false)
+    endBookOverlayAnnotationEditingFocus(overlayRef.current)
+    clearTypingEditState(setFocusNewId, setEditingId, setEditingTextDraft)
+  }, [editingId, enabled, focusNewId, selectTextEditActive])
 
   const prevDomToolActiveRef = useRef(false)
   useEffect(() => {

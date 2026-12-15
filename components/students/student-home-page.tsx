@@ -50,7 +50,7 @@ export function StudentHomePage({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl">
+    <div className="w-full">
       <StudentHomeHeader
         student={student}
         bookLibrary={bookLibrary}
@@ -66,15 +66,17 @@ export function StudentHomePage({
           />
         }
       />
-      <StudentHomeSections
-        student={student}
-        studentId={studentId}
-        activeSection={activeSection}
-        onDataUpdated={onDataUpdated}
-        bookLibrary={bookLibrary}
-        libraryLoading={libraryLoading}
-        showNav={false}
-      />
+      <div className="mx-auto w-full max-w-7xl">
+        <StudentHomeSections
+          student={student}
+          studentId={studentId}
+          activeSection={activeSection}
+          onDataUpdated={onDataUpdated}
+          bookLibrary={bookLibrary}
+          libraryLoading={libraryLoading}
+          showNav={false}
+        />
+      </div>
     </div>
   )
 }

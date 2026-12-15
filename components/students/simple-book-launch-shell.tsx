@@ -10,21 +10,17 @@ import { CachedBookImage } from '@/components/books/cached-book-image'
 import { bookCoverImageUrl } from '@/lib/books/book-cover-display'
 import { bookOverlayMaterialBgTextureEnabled } from '@/lib/books/feature-flags'
 import { PDF_HERO_THUMB_WIDTH } from '@/lib/books/pdf-thumbnail-cache'
-import { WelcomeCelebrationLayer } from '@/components/students/welcome-celebration-layer'
 import { CLASS_LAUNCH_BTN } from '@/components/students/fullscreen-book-overlay/constants'
 import { isBookOverlayKeyboardTypingTarget } from '@/lib/books/book-overlay-keyboard-guards'
-import {
-  classroomHomeCoverAction,
-  classroomHomeCoverMeta,
-  splitClassroomHomeCovers,
-} from '@/lib/students/classroom-home-covers'
+import { classroomHomeCoverAction } from '@/lib/students/classroom-home-covers'
 import { type ClassroomHomeGoalLine } from '@/lib/students/classroom-home-goals'
-import { ClassroomHomeTodayLesson } from '@/components/students/classroom-home-today-lesson'
 import { ClassroomHomeReviewCard } from '@/components/students/classroom-home-review'
+import { ClassroomHomeStreakChip } from '@/components/students/classroom-home-continuity'
 import {
-  ClassroomHomeLastTime,
-  ClassroomHomeStreakChip,
-} from '@/components/students/classroom-home-continuity'
+  ClassroomWelcomeSteps,
+  type WelcomeClassSurface,
+} from '@/components/students/welcome-class-steps'
+import type { WelcomePrepLetterMode, WelcomeSoftWordTile } from '@/lib/students/learning-vault-view'
 import {
   classroomHomeShouldShowStreak,
   type ClassroomHomeLastTime as ClassroomHomeLastTimeData,
@@ -34,6 +30,7 @@ import {
   type ClassroomHomeReview,
 } from '@/lib/students/classroom-home-review'
 import { cn } from '@/lib/utils'
+import './welcome-desk.css'
 
 export interface SimpleBookLaunchCover {
   bookId: string
@@ -78,8 +75,28 @@ interface SimpleBookLaunchShellProps {
     lines: ClassroomHomeGoalLine[]
   } | null
   lastTime?: ClassroomHomeLastTimeData | null
+  /** Soft vault tiles for WELCOME (picture + word). */
+  softWords?: readonly WelcomeSoftWordTile[] | null
   streakCount?: number
   review?: ClassroomHomeReview | null
+  /** Desk: unfinished Extra practice sheet line under Continue. */
+  extraPractice?: {
+    title: string
+    stillToTry: number
+    onOpen: () => void
+  } | null
+  welcomeSurface?: WelcomeClassSurface
+  onWelcomeSurfaceChange?: (surface: WelcomeClassSurface) => void
+  /** Book to reopen from the opening sequence after a live class has already opened one. */
+  resumeBookId?: string | null
+  welcomeLetterMode?: WelcomePrepLetterMode
+  welcomeShowChinese?: boolean
+  welcomeVaultWords?: readonly WelcomeSoftWordTile[]
+  onWelcomePrepChange?: (next: {
+    wordKeys: string[]
+    letterMode: WelcomePrepLetterMode
+    showChinese: boolean
+  }) => void
 }
 
 function getStudentFirstName(name: string | null | undefined): string | null {
@@ -89,128 +106,108 @@ function getStudentFirstName(name: string | null | undefined): string | null {
   return first || trimmed
 }
 
-function studentGreeting(displayName: string | null, firstClass: boolean): { aria: string; header: ReactNode } {
-  const kicker = firstClass ? 'Welcome,' : 'Welcome back,'
-  const solo = firstClass ? 'Welcome' : 'Welcome back'
-  const aria = displayName ? `${kicker.replace(/,$/, '')} ${displayName}` : solo
-  const header = displayName ? (
-    <>
-      <p className="book-launch-welcome__kicker">{kicker}</p>
-      <p className="book-launch-welcome__name">{displayName}</p>
-    </>
-  ) : (
-    <p className="book-launch-welcome__name book-launch-welcome__name--solo">{solo}</p>
-  )
-  return { aria, header }
+function formatTodayLine(lines: ClassroomHomeGoalLine[]): string | null {
+  const parts: string[] = []
+  for (const line of lines) {
+    const title = line.label?.trim() || line.text.trim()
+    const detail = line.detail?.trim()
+    if (!title) continue
+    parts.push(detail ? `${title} · ${detail}` : title)
+  }
+  if (parts.length === 0) return null
+  return parts.join(' · ')
 }
 
-function CoverButton({
+function CoverArt({ cover, widthPx }: { cover: SimpleBookLaunchCover; widthPx: number }) {
+  return (
+    <BookCoverMockup widthPx={widthPx} interactive>
+      {cover.imagePath ? (
+        <CachedBookImage src={bookCoverImageUrl(cover.imagePath)} className="book-cover-mockup__art" />
+      ) : (
+        <BookCoverMockupArt filePath={cover.filePath} pageNumber={1} label={cover.bookTitle} />
+      )}
+    </BookCoverMockup>
+  )
+}
+
+function PrepShelfCover({
   cover,
-  layout,
+  size,
   isPending,
-  dimmed = false,
+  dimmed,
   shortcutHint,
-  showTodayBadge = false,
-  showAction = false,
   onOpen,
 }: {
   cover: SimpleBookLaunchCover
-  layout: 'feature' | 'row'
+  size: 'primary' | 'secondary'
   isPending: boolean
-  dimmed?: boolean
+  dimmed: boolean
   shortcutHint?: string
-  showTodayBadge?: boolean
-  showAction?: boolean
   onOpen: () => void
 }) {
-  const isFeature = layout === 'feature'
-  const widthPx = isFeature
-    ? Math.round(PDF_HERO_THUMB_WIDTH * 1.08)
-    : Math.round(PDF_HERO_THUMB_WIDTH * 0.82)
   const action = classroomHomeCoverAction(cover)
-  const meta = classroomHomeCoverMeta(cover)
+  const widthPx = size === 'primary' ? 188 : 120
   const openLabel = isPending
     ? `Opening ${cover.bookTitle}`
     : shortcutHint
       ? `${action} ${cover.bookTitle} (${shortcutHint})`
       : `${action} ${cover.bookTitle}`
+  const titleBits = [cover.bookTitle, cover.unitLabel].map((part) => part?.trim()).filter(Boolean)
+  const subtitleBits = [cover.lessonLabel, cover.lastStopLabel].map((part) => part?.trim()).filter(Boolean)
 
   return (
-    <button
-      type="button"
-      aria-label={openLabel}
-      aria-busy={isPending}
-      disabled={isPending || dimmed}
-      onClick={onOpen}
-      title={isPending || dimmed ? undefined : `${openLabel} · Esc to close`}
-      className={cn(
-        'book-launch-cover-btn group flex flex-col items-center transition-transform duration-200',
-        isFeature ? 'book-launch-cover-btn--feature gap-3.5' : 'max-w-[min(42vw,240px)] gap-3',
-        isPending && 'book-launch-cover-btn--opening',
-        dimmed && 'pointer-events-none opacity-40',
-      )}
-    >
-      {isFeature && !cover.isTodayPlan && action === 'Continue' ? (
-        <span className="book-launch-feature__kicker">Continue lesson</span>
-      ) : null}
-      <span className="relative inline-block shrink-0">
-        <BookCoverMockup widthPx={widthPx} interactive>
-          {cover.imagePath ? (
-            <CachedBookImage
-              src={bookCoverImageUrl(cover.imagePath)}
-              className="book-cover-mockup__art"
-            />
-          ) : (
-            <BookCoverMockupArt
-              filePath={cover.filePath}
-              pageNumber={1}
-              label={cover.bookTitle}
-            />
-          )}
-        </BookCoverMockup>
-        {showTodayBadge ? (
-          <span
-            className="book-launch-cover-btn__today pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 -translate-y-[145%]"
-            role="note"
-          >
-            Today
-          </span>
-        ) : null}
-        {isPending ? (
-          <span
-            className="pointer-events-none absolute left-0 top-0 z-10 flex items-center justify-center"
-            style={{ width: widthPx, bottom: '1.25rem' }}
-          >
-            <Loader2 className="h-10 w-10 animate-spin text-[#5c3d0a] drop-shadow-md" aria-hidden />
-          </span>
-        ) : null}
-      </span>
-      <span
+    <div className="flex flex-col items-center gap-2">
+      <button
+        type="button"
+        aria-label={openLabel}
+        aria-busy={isPending}
+        disabled={isPending || dimmed}
+        onClick={onOpen}
+        title={isPending || dimmed ? undefined : `${openLabel} · Esc to close`}
         className={cn(
-          'flex flex-col items-center text-center',
-          isFeature ? 'max-w-[min(80vw,22rem)] gap-1.5' : 'max-w-[min(70vw,320px)] gap-0.5',
+          'rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
+          isPending && 'book-launch-cover-btn--opening',
+          dimmed && 'pointer-events-none opacity-40',
         )}
       >
-        <span
-          className={cn(
-            'truncate font-semibold text-[#5c3d0a] drop-shadow-sm',
-            isFeature ? 'text-base sm:text-lg' : 'text-sm',
-          )}
-        >
-          {cover.bookTitle}
+        <span className="relative inline-block shrink-0">
+          <CoverArt cover={cover} widthPx={widthPx} />
+          {isPending ? (
+            <span
+              className="pointer-events-none absolute left-0 top-0 z-10 flex items-center justify-center"
+              style={{ width: widthPx, bottom: '1.25rem' }}
+            >
+              <Loader2 className="h-8 w-8 animate-spin text-white/80 drop-shadow-md" aria-hidden />
+            </span>
+          ) : null}
         </span>
-        {isPending ? (
-          <span className="text-xs font-semibold text-[#5c3d0a]/85">Opening…</span>
-        ) : meta ? (
-          <span className="text-xs font-medium leading-snug text-[#5c3d0a]/70">{meta}</span>
-        ) : null}
-        {(isFeature || showAction) && !isPending ? (
-          <span className={cn('book-launch-cover-btn__action', isFeature && 'book-launch-cover-btn__action--feature')}>
-            {action}
-          </span>
-        ) : null}
-      </span>
-    </button>
+      </button>
+      {titleBits.length > 0 ? (
+        <p className="max-w-[14rem] text-center text-sm font-semibold text-white/90">{titleBits.join(' · ')}</p>
+      ) : null}
+      {subtitleBits.length > 0 ? (
+        <p className="max-w-[14rem] text-center text-xs text-white/60">{subtitleBits.join(' · ')}</p>
+      ) : null}
+      {size === 'primary' ? (
+        <button
+          type="button"
+          className={cn(CLASS_LAUNCH_BTN, 'mt-1 px-5 py-2 text-sm')}
+          disabled={isPending || dimmed}
+          onClick={onOpen}
+        >
+          {isPending ? 'Opening…' : action}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={cn(CLASS_LAUNCH_BTN, 'mt-1 px-4 py-1.5 text-sm')}
+          disabled={isPending || dimmed}
+          onClick={onOpen}
+        >
+          {isPending ? 'Opening…' : action}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -228,14 +225,22 @@ export function SimpleBookLaunchShell({
   onExit,
   exitLabel = 'Exit',
   todayLesson = null,
-  lastTime = null,
+  lastTime: _lastTime = null,
+  softWords = null,
   streakCount = 0,
   review = null,
+  extraPractice = null,
+  welcomeSurface = 'desk',
+  onWelcomeSurfaceChange,
+  resumeBookId = null,
+  welcomeLetterMode = 'some',
+  welcomeShowChinese = true,
+  welcomeVaultWords = [],
+  onWelcomePrepChange,
 }: SimpleBookLaunchShellProps) {
   const isWrap = shelfTone === 'wrap'
-  const isHome = shelfTone === 'prep' || shelfTone === 'welcome'
-  const isQuietShelf = shelfTone === 'pick'
-  const useHomeChrome = isHome || isWrap
+  const isCeremony = shelfTone === 'welcome' || shelfTone === 'pick'
+  const isPrep = shelfTone === 'prep'
 
   useEffect(() => {
     if (hidden || isWrap || !onOpenBook) return
@@ -268,64 +273,17 @@ export function SimpleBookLaunchShell({
   }, [hidden, isWrap, onOpenBook, covers])
 
   const displayName = getStudentFirstName(studentName)
-  const isCeremony = shelfTone === 'welcome'
-  const greeting = studentGreeting(displayName, showFirstClassWelcome)
-
-  let header: ReactNode
-  let welcomeAria: string
-
-  if (shelfTone === 'pick') {
-    welcomeAria = displayName ? `${displayName}'s books` : 'Books'
-    header = (
-      <p className="book-launch-welcome__name book-launch-welcome__name--solo">
-        {displayName ? `${displayName}'s books` : 'Books'}
-      </p>
-    )
-  } else if (shelfTone === 'wrap') {
-    welcomeAria = displayName ? `Great work, ${displayName}` : 'Great work today'
-    header = displayName ? (
-      <>
-        <p className="book-launch-welcome__kicker">Great work,</p>
-        <p className="book-launch-welcome__name">{displayName}</p>
-      </>
-    ) : (
-      <p className="book-launch-welcome__name book-launch-welcome__name--solo">Great work today</p>
-    )
-  } else {
-    welcomeAria = greeting.aria
-    header = greeting.header
-  }
+  const wrapAria = displayName ? `Great work, ${displayName}` : 'Great work today'
 
   const todayCover = covers.find((c) => c.isTodayPlan)
-  const primaryBookId = (todayCover ?? covers[0])?.bookId
-  const secondaryBookId = covers.find((c) => c.bookId !== primaryBookId)?.bookId
-  const homeSplit = isHome ? splitClassroomHomeCovers(covers) : { featured: null, others: covers }
-  const showStreak = (isHome || isWrap) && classroomHomeShouldShowStreak(streakCount)
-  const showLastTime = isHome && lastTime != null
+  const resumeCover = resumeBookId ? covers.find((c) => c.bookId === resumeBookId) ?? null : null
+  const primaryCover = (isCeremony ? resumeCover : null) ?? todayCover ?? covers[0] ?? null
+  const secondaryCover =
+    covers.find((c) => c.bookId !== primaryCover?.bookId) ?? (covers.length > 1 ? covers[1] : null) ?? null
+  const softWordTiles = softWords ?? []
+  const showStreak = isWrap && classroomHomeShouldShowStreak(streakCount)
+  const todayLine = todayLesson?.lines?.length ? formatTodayLine(todayLesson.lines) : null
   const showReview = isWrap && review != null && classroomHomeReviewHasExtras(review)
-
-  function renderCover(
-    cover: SimpleBookLaunchCover,
-    layout: 'feature' | 'row',
-    options?: { showTodayBadge?: boolean; showAction?: boolean },
-  ) {
-    const isPending = isBookOpeningPending && openingBookId === cover.bookId
-    const shortcutHint =
-      cover.bookId === primaryBookId ? 'B' : cover.bookId === secondaryBookId ? '2' : undefined
-    return (
-      <CoverButton
-        key={cover.bookId}
-        cover={cover}
-        layout={layout}
-        isPending={isPending}
-        dimmed={isBookOpeningPending && !isPending}
-        shortcutHint={shortcutHint}
-        showTodayBadge={options?.showTodayBadge}
-        showAction={options?.showAction}
-        onOpen={() => onOpenBook?.(cover.bookId, cover.unitId)}
-      />
-    )
-  }
 
   const emptyBook = (
     <button
@@ -346,6 +304,155 @@ export function SimpleBookLaunchShell({
     </button>
   )
 
+  const exitControl = !isWrap ? (
+    onExit ? (
+      <button
+        type="button"
+        onClick={onExit}
+        aria-label={exitLabel}
+        className={cn(
+          CLASS_LAUNCH_BTN,
+          'absolute left-4 top-4 z-10 inline-flex items-center gap-2 px-3.5 py-1.5 text-sm',
+        )}
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        {exitLabel}
+      </button>
+    ) : (
+      <Link
+        href={exitHref}
+        aria-label="Exit lesson screen"
+        className={cn(
+          CLASS_LAUNCH_BTN,
+          'absolute left-4 top-4 z-10 inline-flex items-center gap-2 px-3.5 py-1.5 text-sm',
+        )}
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        Exit
+      </Link>
+    )
+  ) : null
+
+  if (isCeremony) {
+    const primaryPending = Boolean(
+      primaryCover && isBookOpeningPending && openingBookId === primaryCover.bookId,
+    )
+    return (
+      <div
+        className={cn(
+          'relative flex h-full min-h-0 w-full items-stretch justify-stretch overflow-hidden',
+          hidden && 'hidden',
+        )}
+      >
+        <div
+          className={cn(
+            'book-overlay-reading-bg absolute inset-0',
+            bookOverlayMaterialBgTextureEnabled && 'book-overlay-reading-bg--textured',
+          )}
+          aria-hidden
+        />
+        <ClassroomWelcomeSteps
+          exitHref={exitHref}
+          onExit={onExit}
+          exitLabel={exitLabel}
+          canOpenBook={Boolean(primaryCover)}
+          opening={primaryPending}
+          studentName={studentName}
+          showFirstClassWelcome={showFirstClassWelcome}
+          softWords={softWordTiles}
+          todayLine={todayLine}
+          surface={welcomeSurface}
+          onSurfaceChange={onWelcomeSurfaceChange}
+          letterMode={welcomeLetterMode}
+          showChinese={welcomeShowChinese}
+          vaultWords={welcomeVaultWords}
+          extraPractice={extraPractice}
+          book={
+            primaryCover
+              ? {
+                  bookTitle: primaryCover.bookTitle,
+                  unitLabel: primaryCover.unitLabel,
+                  lessonLabel: primaryCover.lessonLabel,
+                  lastStopLabel: primaryCover.lastStopLabel,
+                  imagePath: primaryCover.imagePath,
+                  filePath: primaryCover.filePath,
+                }
+              : null
+          }
+          onOpenBook={() => {
+            if (primaryCover) onOpenBook?.(primaryCover.bookId, primaryCover.unitId)
+          }}
+        />
+      </div>
+    )
+  }
+
+  if (isPrep) {
+    const prepCover = todayCover ?? covers[0] ?? null
+    const prepPending = Boolean(
+      prepCover && isBookOpeningPending && openingBookId === prepCover.bookId,
+    )
+    return (
+      <div
+        className={cn(
+          'relative flex h-full min-h-0 w-full items-stretch justify-stretch overflow-hidden',
+          hidden && 'hidden',
+        )}
+      >
+        <div
+          className={cn(
+            'book-overlay-reading-bg absolute inset-0',
+            bookOverlayMaterialBgTextureEnabled && 'book-overlay-reading-bg--textured',
+          )}
+          aria-hidden
+        />
+        <ClassroomWelcomeSteps
+          exitHref={exitHref}
+          onExit={onExit}
+          exitLabel={exitLabel}
+          canOpenBook={Boolean(prepCover)}
+          opening={prepPending}
+          studentName={studentName}
+          showFirstClassWelcome={showFirstClassWelcome}
+          softWords={softWordTiles}
+          todayLine={todayLine}
+          surface={welcomeSurface}
+          onSurfaceChange={onWelcomeSurfaceChange}
+          editable
+          letterMode={welcomeLetterMode}
+          showChinese={welcomeShowChinese}
+          vaultWords={welcomeVaultWords}
+          onWelcomePrepChange={onWelcomePrepChange}
+          extraPractice={extraPractice}
+          book={
+            prepCover
+              ? {
+                  bookTitle: prepCover.bookTitle,
+                  unitLabel: prepCover.unitLabel,
+                  lessonLabel: prepCover.lessonLabel,
+                  lastStopLabel: prepCover.lastStopLabel,
+                  imagePath: prepCover.imagePath,
+                  filePath: prepCover.filePath,
+                }
+              : null
+          }
+          onOpenBook={() => {
+            if (prepCover) onOpenBook?.(prepCover.bookId, prepCover.unitId)
+          }}
+        />
+      </div>
+    )
+  }
+
+  const wrapHeader: ReactNode = displayName ? (
+    <>
+      <p className="book-launch-welcome__kicker">Great work,</p>
+      <p className="book-launch-welcome__name">{displayName}</p>
+    </>
+  ) : (
+    <p className="book-launch-welcome__name book-launch-welcome__name--solo">Great work today</p>
+  )
+
   return (
     <div
       className={cn(
@@ -355,111 +462,31 @@ export function SimpleBookLaunchShell({
     >
       <div
         className={cn(
-          'book-overlay-material-bg absolute inset-0',
-          bookOverlayMaterialBgTextureEnabled && 'book-overlay-material-bg--textured',
+          'book-overlay-reading-bg absolute inset-0',
+          bookOverlayMaterialBgTextureEnabled && 'book-overlay-reading-bg--textured',
         )}
         aria-hidden
       />
 
-      <WelcomeCelebrationLayer active={isCeremony && showFirstClassWelcome} />
+      {exitControl}
 
-      {!isWrap ? (
-        onExit ? (
-          <button
-            type="button"
-            onClick={onExit}
-            aria-label={exitLabel}
-            className={cn(
-              CLASS_LAUNCH_BTN,
-              'absolute left-4 top-4 z-10 inline-flex items-center gap-2 px-3.5 py-1.5 text-sm',
-            )}
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            {exitLabel}
-          </button>
-        ) : (
-          <Link
-            href={exitHref}
-            aria-label="Exit lesson screen"
-            className={cn(
-              CLASS_LAUNCH_BTN,
-              'absolute left-4 top-4 z-10 inline-flex items-center gap-2 px-3.5 py-1.5 text-sm',
-            )}
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            Exit
-          </Link>
-        )
-      ) : null}
-
-      <div
-        className={cn(
-          'book-launch-stage',
-          useHomeChrome && 'book-launch-stage--home',
-          isQuietShelf && 'book-launch-stage--shelf',
-        )}
-      >
-        <header
-          className={cn(
-            'book-launch-welcome',
-            useHomeChrome && 'book-launch-welcome--home',
-            isQuietShelf && 'book-launch-welcome--shelf',
-          )}
-          aria-label={welcomeAria}
-        >
-          {header}
+      <div className="book-launch-stage book-launch-stage--home">
+        <header className="book-launch-welcome book-launch-welcome--home" aria-label={wrapAria}>
+          {wrapHeader}
         </header>
 
-        {showStreak ? (
-          <ClassroomHomeStreakChip count={streakCount} encourage={isHome} />
-        ) : null}
+        {showStreak ? <ClassroomHomeStreakChip count={streakCount} /> : null}
 
-        {isWrap ? (
-          <div className="book-launch-wrap pointer-events-auto flex flex-col items-center gap-6">
-            {showReview && review ? <ClassroomHomeReviewCard review={review} /> : null}
-            <button
-              type="button"
-              className={cn(CLASS_LAUNCH_BTN, 'min-w-[10rem] px-8 py-2.5 text-base')}
-              onClick={() => onWrapDone?.()}
-            >
-              Done
-            </button>
-          </div>
-        ) : isHome ? (
-          <div className="book-launch-home-split">
-            <div className="book-launch-home-plan">
-              <ClassroomHomeTodayLesson
-                contextLine={todayLesson?.contextLine ?? null}
-                lines={todayLesson?.lines ?? []}
-              />
-              {showLastTime && lastTime ? <ClassroomHomeLastTime lastTime={lastTime} /> : null}
-            </div>
-            <div className="book-launch-home-books" aria-label="Books">
-              {covers.length === 0
-                ? emptyBook
-                : (homeSplit.featured
-                    ? [homeSplit.featured, ...homeSplit.others]
-                    : homeSplit.others
-                  ).map((cover) =>
-                    renderCover(cover, 'row', {
-                      showAction: true,
-                      showTodayBadge: covers.length > 1 && Boolean(cover.isTodayPlan),
-                    }),
-                  )}
-            </div>
-          </div>
-        ) : covers.length === 0 ? (
-          <div className="book-launch-book">{emptyBook}</div>
-        ) : (
-          <div className={cn('book-launch-book', covers.length > 1 && 'book-launch-book--multi')}>
-            {covers.map((cover) =>
-              renderCover(cover, 'row', {
-                showTodayBadge: covers.length > 1 && Boolean(cover.isTodayPlan),
-                showAction: false,
-              }),
-            )}
-          </div>
-        )}
+        <div className="book-launch-wrap pointer-events-auto flex flex-col items-center gap-6">
+          {showReview && review ? <ClassroomHomeReviewCard review={review} /> : null}
+          <button
+            type="button"
+            className={cn(CLASS_LAUNCH_BTN, 'min-w-[10rem] px-8 py-2.5 text-base')}
+            onClick={() => onWrapDone?.()}
+          >
+            Done
+          </button>
+        </div>
       </div>
     </div>
   )

@@ -75,14 +75,30 @@ export function resolveWhiteboardSessionCommandsOnMount(
   return [...byId.values()]
 }
 
-/** Merge legacy page-layer ink into the active lesson-board page (root + `pages[]`). */
+/**
+ * Recover ink that exists only in the shared legacy key.
+ * That key is one list for the whole notebook (the last flush), not one list per page.
+ * Never pour it onto a page that already has marks, and never re-add strokes that
+ * already live on any page — that stacked a later page onto the previous one.
+ */
 export function mergeLegacyInkIntoLessonBoardSession(
   doc: WhiteboardSessionDocument,
   legacyCommands: readonly AnnotationCommand[],
 ): WhiteboardSessionDocument {
   const synced = syncLessonBoardActivePageToCommands(doc)
-  const mergedCommands = resolveWhiteboardSessionCommandsOnMount(synced.commands, legacyCommands)
-  return syncLessonBoardCommandsToActivePage({ ...synced, commands: mergedCommands })
+  const fromLegacy = hydrateWhiteboardSessionFromLegacyStorage(legacyCommands)
+  if (fromLegacy.length === 0) return synced
+  if (synced.commands.length > 0) return synced
+
+  const knownIds = new Set<string>()
+  for (const page of synced.pages) {
+    for (const cmd of page.commands) knownIds.add(cmd.id)
+  }
+  for (const cmd of synced.commands) knownIds.add(cmd.id)
+  const novel = fromLegacy.filter((cmd) => !knownIds.has(cmd.id))
+  if (novel.length === 0) return synced
+
+  return syncLessonBoardCommandsToActivePage({ ...synced, commands: novel })
 }
 
 export function lessonBoardSessionInkChanged(

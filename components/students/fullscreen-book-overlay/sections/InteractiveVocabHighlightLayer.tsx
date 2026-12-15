@@ -8,11 +8,27 @@ import {
   type InteractiveVocabTextHit,
 } from '@/lib/books/interactive-vocab-text-hits'
 import { PDF_TEXT_CONTENT_SELECTOR } from '@/lib/books/pdf-text-selectors'
+import {
+  InteractiveVocabCallout,
+  type InteractiveVocabCalloutModel,
+} from '@/components/students/fullscreen-book-overlay/sections/InteractiveVocabCallout'
 import { cn } from '@/lib/utils'
+
+export type { InteractiveVocabCalloutModel }
 
 type PageHits = {
   pdfPage: number
   hits: InteractiveVocabTextHit[]
+}
+
+/** Page-normalized tap target passed up from an on-page vocab highlight. */
+export type InteractiveVocabHitPayload = {
+  wordId: string
+  pdfPage: number
+  x: number
+  y: number
+  w: number
+  h: number
 }
 
 type InteractiveVocabHighlightLayerProps = {
@@ -27,9 +43,14 @@ type InteractiveVocabHighlightLayerProps = {
   leftPageCaptureRef: RefObject<HTMLDivElement | null>
   rightPageCaptureRef: RefObject<HTMLDivElement | null>
   interactive?: boolean
-  onVocabHit?: (wordId: string) => void
+  onVocabHit?: (hit: InteractiveVocabHitPayload) => void
   /** Pre-computed tap spots from saved vocab data — bypass DOM scanning when present. */
   savedTapSpots?: readonly { wordId: string; word: string; pdfPage: number; x: number; y: number; w: number; h: number }[]
+  /** Active callout rendered above the tapped headword (page-normalized). */
+  callout?: InteractiveVocabCalloutModel | null
+  onCalloutDismiss?: () => void
+  onCalloutSpeak?: () => void
+  onCalloutOpenCard?: () => void
 }
 
 function scanPage(
@@ -45,16 +66,18 @@ function scanPage(
 
 function PageVocabHighlights({
   hits,
+  pdfPage,
   pageWidthPx,
   pageHeightPx,
   interactive,
   onVocabHit,
 }: {
   hits: InteractiveVocabTextHit[]
+  pdfPage: number
   pageWidthPx: number
   pageHeightPx: number
   interactive: boolean
-  onVocabHit?: (wordId: string) => void
+  onVocabHit?: (hit: InteractiveVocabHitPayload) => void
 }) {
   if (hits.length === 0) return null
 
@@ -85,7 +108,14 @@ function PageVocabHighlights({
             if (!interactive || !onVocabHit) return
             event.preventDefault()
             event.stopPropagation()
-            onVocabHit(hit.wordId)
+            onVocabHit({
+              wordId: hit.wordId,
+              pdfPage,
+              x: hit.x,
+              y: hit.y,
+              w: hit.w,
+              h: hit.h,
+            })
           }}
           onPointerDown={(event) => {
             if (!interactive) return
@@ -115,6 +145,10 @@ export function InteractiveVocabHighlightLayer({
   interactive = true,
   onVocabHit,
   savedTapSpots,
+  callout = null,
+  onCalloutDismiss,
+  onCalloutSpeak,
+  onCalloutOpenCard,
 }: InteractiveVocabHighlightLayerProps) {
   const [leftHits, setLeftHits] = useState<InteractiveVocabTextHit[]>([])
   const [rightHits, setRightHits] = useState<InteractiveVocabTextHit[]>([])
@@ -236,7 +270,7 @@ export function InteractiveVocabHighlightLayer({
   ])
 
   if (!enabled) return null
-  if (leftHits.length === 0 && rightHits.length === 0) return null
+  if (leftHits.length === 0 && rightHits.length === 0 && !callout) return null
 
   return (
     <div
@@ -247,11 +281,22 @@ export function InteractiveVocabHighlightLayer({
       <div className="absolute left-0 top-0" style={{ width: spreadPageWidthPx, height: pageCanvasHeightPx }}>
         <PageVocabHighlights
           hits={leftHits}
+          pdfPage={pageNumber}
           pageWidthPx={spreadPageWidthPx}
           pageHeightPx={pageCanvasHeightPx}
           interactive={interactive}
           onVocabHit={onVocabHit}
         />
+        {callout && callout.pdfPage === pageNumber ? (
+          <InteractiveVocabCallout
+            callout={callout}
+            pageWidthPx={spreadPageWidthPx}
+            pageHeightPx={pageCanvasHeightPx}
+            onDismiss={onCalloutDismiss}
+            onSpeak={onCalloutSpeak}
+            onOpenCard={onCalloutOpenCard}
+          />
+        ) : null}
       </div>
       {showSpreadRightPage && spreadRightPage != null ? (
         <div
@@ -260,11 +305,22 @@ export function InteractiveVocabHighlightLayer({
         >
           <PageVocabHighlights
             hits={rightHits}
+            pdfPage={spreadRightPage}
             pageWidthPx={spreadPageWidthPx}
             pageHeightPx={pageCanvasHeightPx}
             interactive={interactive}
             onVocabHit={onVocabHit}
           />
+          {callout && callout.pdfPage === spreadRightPage ? (
+            <InteractiveVocabCallout
+              callout={callout}
+              pageWidthPx={spreadPageWidthPx}
+              pageHeightPx={pageCanvasHeightPx}
+              onDismiss={onCalloutDismiss}
+              onSpeak={onCalloutSpeak}
+              onOpenCard={onCalloutOpenCard}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -24,7 +24,7 @@ Today a student had two doors: **Plan / class prep** and a game-y **Preview**. T
 | Decision | Choice |
 |----------|--------|
 | Mental model | Roster → **one student home** → teach |
-| Default section on open | **Classes** |
+| Default section on open | **Now** |
 | **Enter** (within ~20 min / live) | Goes to the **map** route (current teach path) |
 | **Prepare** (further out) | Book spread, clock off |
 | First ship | **Demo-ready shell** (Phases 1–3), not a rewrite of every prep panel |
@@ -64,6 +64,7 @@ Today a student had two doors: **Plan / class prep** and a game-y **Preview**. T
 
 | Section | Job |
 |---------|-----|
+| **Now** | Where the book stopped, soft words still in play, one last-class row |
 | **Classes** | ClassIn-style list: upcoming rows (Prepare / countdown / Enter) + ended; Preview opens a page module; Prepare opens prep + Save prep |
 | **Books** | Assign / switch curriculum (today’s Curriculum tab) |
 | **Learning** | Words first; later phrases & named errors |

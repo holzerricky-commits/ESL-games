@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Presentation, Vault } from 'lucide-react'
+import { Presentation, Puzzle, Sparkles, Vault } from 'lucide-react'
 import { BOOK_BOTTOM_CHROME_HEIGHT } from '@/components/students/fullscreen-book-overlay/constants'
 import {
   formatClassSourcePageLabel,
@@ -20,8 +20,12 @@ interface ClassSourceStripProps {
   ignorePointer?: boolean
   onSelectBook: (bookId: string, unitId: string) => void
   onToggleNotebook: () => void
+  /** Live class only: return to the opening sequence. */
+  onOpenOpening?: (() => void) | null
   /** Lesson vault Review mode shortcut; omitted without a student session. */
-  review?: { count: number; noun: 'words' | 'sentences'; active: boolean; onSelect: () => void } | null
+  review?: { count: number; noun: 'words'; active: boolean; onSelect: () => void } | null
+  /** Extra practice sheets; omitted without a student session. */
+  extraPractice?: { active: boolean; onSelect: () => void } | null
 }
 
 const chipClass =
@@ -64,11 +68,15 @@ export function ClassSourceStrip({
   ignorePointer = false,
   onSelectBook,
   onToggleNotebook,
+  onOpenOpening = null,
   review = null,
+  extraPractice = null,
 }: ClassSourceStripProps) {
   const strokeLocksStrip = useIgnoreStripDuringPagePointer()
   if (books.length === 0) return null
   const reviewActive = review?.active === true
+  const extraPracticeActive = extraPractice?.active === true
+  const stageActive = reviewActive || extraPracticeActive
 
   const selection = resolveClassSourceStripSelection({
     focusedBookId,
@@ -78,7 +86,7 @@ export function ClassSourceStrip({
     notebookFocus,
     notebookOnDesk: notebookDocked,
   })
-  const notebookTabActive = !reviewActive && notebookPresence === 'tab'
+  const notebookTabActive = !stageActive && notebookPresence === 'tab'
   const notebookLabel = notebookPresence === 'tab' ? 'Park notebook' : 'Open notebook tab'
   const pointerLocked = ignorePointer || strokeLocksStrip
 
@@ -94,7 +102,7 @@ export function ClassSourceStrip({
     >
       <div role="tablist" aria-label="Open books" className="flex min-w-0 items-center gap-1">
         {books.map((book) => {
-          const selected = !reviewActive && selection.focusedBookId === book.bookId
+          const selected = !stageActive && selection.focusedBookId === book.bookId
           const pageLabel = formatClassSourcePageLabel(book.page)
           return (
             <button
@@ -129,6 +137,19 @@ export function ClassSourceStrip({
 
       <span className="mx-1 h-4 w-px shrink-0 bg-white/20" aria-hidden />
 
+      {onOpenOpening ? (
+        <button
+          type="button"
+          aria-label="Opening"
+          title="Return to the opening sequence"
+          onClick={onOpenOpening}
+          className={cn(chipClass, 'text-white/70 hover:bg-white/10 hover:text-white')}
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+          <span className="truncate">Opening</span>
+        </button>
+      ) : null}
+
       <button
         type="button"
         aria-pressed={notebookTabActive}
@@ -139,7 +160,7 @@ export function ClassSourceStrip({
           chipClass,
           notebookTabActive
             ? 'bg-white/24 text-white ring-1 ring-white/40'
-            : !reviewActive && notebookPresence === 'present'
+            : !stageActive && notebookPresence === 'present'
               ? 'bg-white/10 text-white/90'
               : 'text-white/70 hover:bg-white/10 hover:text-white',
         )}
@@ -155,7 +176,7 @@ export function ClassSourceStrip({
             type="button"
             aria-pressed={reviewActive}
             aria-label={`Review ${review.count} ${review.noun}`}
-            title="Review this lesson’s words and grammar"
+            title="Review this lesson’s words"
             onClick={review.onSelect}
             className={cn(
               chipClass,
@@ -169,6 +190,28 @@ export function ClassSourceStrip({
             <span className={cn('shrink-0 tabular-nums', reviewActive ? 'text-white/80' : 'text-white/45')}>
               {review.count}
             </span>
+          </button>
+        </>
+      ) : null}
+
+      {extraPractice ? (
+        <>
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-white/15" aria-hidden />
+          <button
+            type="button"
+            aria-pressed={extraPracticeActive}
+            aria-label="Extra practice"
+            title="Extra practice sheets"
+            onClick={extraPractice.onSelect}
+            className={cn(
+              chipClass,
+              extraPracticeActive
+                ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/50'
+                : 'text-white/70 hover:bg-white/10 hover:text-white',
+            )}
+          >
+            <Puzzle className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+            <span className="truncate">Extra practice</span>
           </button>
         </>
       ) : null}

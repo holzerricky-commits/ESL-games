@@ -12,7 +12,7 @@ export type FilledTextPillLayerProps = {
   rowMinPx: number
   textAlign?: TextAnnotationAlign
   className?: string
-  /** Pill corner radius class — translation chips use `rounded-lg`. */
+  /** Pill corner radius class — translation chips use `rounded-md`. */
   roundedClassName?: string
   boxShadow?: string
 }

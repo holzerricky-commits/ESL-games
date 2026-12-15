@@ -40,7 +40,7 @@ export interface ClassroomHomeAgendaBlock {
 
 const GOAL_MAX = 120
 const WORD_CAP = 8
-const PART_CAP = 8
+const LINE_CAP = 4
 const DETAIL_MAX = 80
 const VOCAB_RE = /vocab|word study|words to know|word list/i
 const GRAMMAR_RE = /\bgrammar\b/i
@@ -97,7 +97,12 @@ function blobOf(...parts: Array<string | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
 
-function isVocabAgendaItem(input: { tag?: string | null; label?: string | null; title?: string | null; activityType?: string | null }): boolean {
+function isVocabAgendaItem(input: {
+  tag?: string | null
+  label?: string | null
+  title?: string | null
+  activityType?: string | null
+}): boolean {
   const tag = input.tag?.trim() ?? ''
   if (tag === 'vocabulary_in_context' || tag === 'vocabulary_background' || tag === 'vocabulary_strategy') {
     return true
@@ -105,7 +110,12 @@ function isVocabAgendaItem(input: { tag?: string | null; label?: string | null; 
   return VOCAB_RE.test(blobOf(input.label, input.title, input.activityType))
 }
 
-function isGrammarAgendaItem(input: { tag?: string | null; label?: string | null; title?: string | null; activityType?: string | null }): boolean {
+function isGrammarAgendaItem(input: {
+  tag?: string | null
+  label?: string | null
+  title?: string | null
+  activityType?: string | null
+}): boolean {
   if (input.tag?.trim() === 'grammar') return true
   return GRAMMAR_RE.test(blobOf(input.label, input.title, input.activityType))
 }
@@ -124,98 +134,10 @@ function agendaLine(input: {
   }
 }
 
-function linesFromParts(
-  parts: ClassroomHomeAgendaPart[],
-  words: string[],
-  grammarTarget?: string,
-): ClassroomHomeGoalLine[] {
-  const hadVocabPart = parts.some((part) =>
-    isVocabAgendaItem({ tag: part.tag, label: part.kindLabel, title: part.title }),
-  )
-  const active = parts.filter((part) => !part.skipped).slice(0, PART_CAP)
-  const lines: ClassroomHomeGoalLine[] = []
-  let attachedWords = false
-  let attachedGrammar = false
-
-  for (const part of active) {
-    const label = part.kindLabel?.trim() || part.title?.trim()
-    if (!label) continue
-    const vocab = isVocabAgendaItem({ tag: part.tag, label: part.kindLabel, title: part.title })
-    const grammar = isGrammarAgendaItem({ tag: part.tag, label: part.kindLabel, title: part.title })
-    let detail: string | undefined
-    let kind: ClassroomHomeGoalKind | undefined
-    if (vocab && !attachedWords && words.length > 0) {
-      detail = words.join(', ')
-      kind = 'vocabulary'
-      attachedWords = true
-    } else if (grammar && !attachedGrammar && grammarTarget) {
-      detail = grammarTarget
-      kind = 'grammar'
-      attachedGrammar = true
-    } else if (vocab) {
-      kind = 'vocabulary'
-    } else if (grammar) {
-      kind = 'grammar'
-    }
-    lines.push(agendaLine({ kind, label, detail }))
-  }
-
-  if (lines.length === 0) return []
-
-  if (!attachedWords && words.length > 0 && !hadVocabPart) {
-    lines.unshift(
-      agendaLine({
-        kind: 'vocabulary',
-        label: CLASSROOM_HOME_GOAL_LABELS.vocabulary,
-        detail: words.join(', '),
-      }),
-    )
-  }
-
-  return lines.slice(0, PART_CAP)
-}
-
-function linesFromBlocks(
-  blocks: ClassroomHomeAgendaBlock[],
-  words: string[],
-  grammarTarget?: string,
-): ClassroomHomeGoalLine[] {
-  const lines: ClassroomHomeGoalLine[] = []
-  let attachedWords = false
-  let attachedGrammar = false
-
-  for (const block of blocks.slice(0, PART_CAP)) {
-    const label = block.label?.trim()
-    if (!label) continue
-    const vocab = isVocabAgendaItem({ label, activityType: block.activityType })
-    const grammar = isGrammarAgendaItem({ label, activityType: block.activityType })
-    let detail: string | undefined
-    let kind: ClassroomHomeGoalKind | undefined
-    if (vocab && !attachedWords && words.length > 0) {
-      detail = words.join(', ')
-      kind = 'vocabulary'
-      attachedWords = true
-    } else if (grammar && !attachedGrammar) {
-      detail = grammarTarget || clipDetail(block.objective)
-      kind = 'grammar'
-      attachedGrammar = Boolean(detail)
-    }
-    lines.push(agendaLine({ kind, label, detail }))
-  }
-
-  if (!attachedWords && words.length > 0) {
-    lines.unshift(
-      agendaLine({
-        kind: 'vocabulary',
-        label: CLASSROOM_HOME_GOAL_LABELS.vocabulary,
-        detail: words.join(', '),
-      }),
-    )
-  }
-
-  return lines.slice(0, PART_CAP)
-}
-
+/**
+ * WELCOME / wrap “today” lines — only real plan content.
+ * Does not dump the book’s part outline (Story, Your Turn, …).
+ */
 export function buildClassroomHomeLessonLines(input: {
   parts?: ClassroomHomeAgendaPart[] | null
   prepTimeBlocks?: ClassroomHomeAgendaBlock[] | null
@@ -226,47 +148,63 @@ export function buildClassroomHomeLessonLines(input: {
 }): ClassroomHomeGoalLine[] {
   const words = uniqueWords(input.words)
   const grammarTarget = clipDetail(input.grammarTarget)
-
-  const fromParts = linesFromParts(input.parts ?? [], words, grammarTarget)
-  if (fromParts.length > 0) return fromParts
-
-  const fromBlocks = linesFromBlocks(input.prepTimeBlocks ?? [], words, grammarTarget)
-  if (fromBlocks.length > 0) return fromBlocks
+  const lines: ClassroomHomeGoalLine[] = []
 
   if (words.length > 0) {
-    return [
+    lines.push(
       agendaLine({
         kind: 'vocabulary',
         label: CLASSROOM_HOME_GOAL_LABELS.vocabulary,
         detail: words.join(', '),
       }),
-    ]
+    )
   }
 
   if (grammarTarget) {
-    return [
+    lines.push(
       agendaLine({
         kind: 'grammar',
         label: CLASSROOM_HOME_GOAL_LABELS.grammar,
         detail: grammarTarget,
       }),
-    ]
+    )
   }
 
+  for (const block of input.prepTimeBlocks ?? []) {
+    if (lines.length >= LINE_CAP) break
+    const label = block.label?.trim()
+    if (!label) continue
+    const objective = clipDetail(block.objective)
+    if (!objective) continue
+    const vocab = isVocabAgendaItem({ label, activityType: block.activityType })
+    const grammar = isGrammarAgendaItem({ label, activityType: block.activityType })
+    if (vocab && words.length > 0) continue
+    if (grammar && grammarTarget) continue
+    lines.push(
+      agendaLine({
+        ...(vocab ? { kind: 'vocabulary' as const } : grammar ? { kind: 'grammar' as const } : {}),
+        label,
+        detail: objective,
+      }),
+    )
+  }
+
+  if (lines.length > 0) return lines.slice(0, LINE_CAP)
+
   const fallback = (input.prepPriorities?.length ? input.prepPriorities : input.sessionGoals) ?? []
-  const lines: ClassroomHomeGoalLine[] = []
   for (const raw of fallback) {
     const text = raw.trim()
     if (!text) continue
     lines.push({ text })
-    if (lines.length >= 4) break
+    if (lines.length >= LINE_CAP) break
   }
   return lines
 }
 
+/** True when WELCOME should show the Today's lesson card (real plan lines only). */
 export function classroomHomeLessonHasContent(input: {
   contextLine?: string | null
   lines: ClassroomHomeGoalLine[]
 }): boolean {
-  return Boolean(input.contextLine?.trim()) || input.lines.length > 0
+  return input.lines.length > 0
 }

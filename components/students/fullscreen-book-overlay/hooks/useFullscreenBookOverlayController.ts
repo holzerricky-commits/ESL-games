@@ -714,6 +714,8 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     textColor,
     setTextColor,
     pickTextColor,
+    adoptTextCreationPrefsFromStyle,
+    adoptTextCreationPrefsFromSelectedText,
     shapeStrokeSwatchId,
     setShapeStrokeSwatchId,
     pickShapeStrokeSwatch,
@@ -1255,7 +1257,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
   const appendWhiteboardSessionCommand = useCallback(
     (cmd: Parameters<typeof appendWhiteboardSessionCommandRaw>[0]) => {
       appendWhiteboardSessionCommandRaw(cmd)
-      const activeId = whiteboardSessionDoc?.activePageId
+      const activeId = whiteboardSessionStoreRef.current?.getState().doc.activePageId
       if (activeId && pageNumber >= 1) {
         setLessonBoardPageBookPageHint(activeId, pageNumber)
       }
@@ -1264,7 +1266,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
       appendWhiteboardSessionCommandRaw,
       pageNumber,
       setLessonBoardPageBookPageHint,
-      whiteboardSessionDoc?.activePageId,
+      whiteboardSessionStoreRef,
     ],
   )
 
@@ -1393,14 +1395,30 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     WHITEBOARD_CHROME_HEIGHT_PX,
   )
 
+  const lessonBoardLiveCommands = useMemo(() => {
+    const activeId = whiteboardSessionDoc?.activePageId ?? ''
+    const live = whiteboardSessionStoreRef.current?.getState().doc
+    if (live && live.activePageId === activeId) return live.commands
+    return whiteboardSessionDoc?.commands ?? []
+  }, [whiteboardInkRevision, whiteboardSessionDoc, whiteboardSessionStoreRef])
+
+  const persistLessonBoardContentHeight = useCallback(
+    (heightPx: number, pageId: string) => {
+      const currentId = whiteboardSessionStoreRef.current?.getState().doc.activePageId
+      if (!pageId || currentId !== pageId) return
+      setActiveLessonBoardContentHeightPx(heightPx)
+    },
+    [setActiveLessonBoardContentHeightPx, whiteboardSessionStoreRef],
+  )
+
   const { lessonBoardContentHeightPx, ensureLessonBoardRunwayBelowView } = useLessonBoardPageRunway({
     enabled: isWhiteboardOpen && !!whiteboardSessionDoc,
     viewportHeightPx: whiteboardCanvasViewportHeightPx,
     logicalWidthPx: lessonBoardActiveLogicalWidthPx,
     storedContentHeightPx: lessonBoardActivePage?.contentHeightPx ?? 0,
     activePageId: whiteboardSessionDoc?.activePageId ?? '',
-    commands: whiteboardSessionDoc?.commands ?? [],
-    onPersistContentHeight: setActiveLessonBoardContentHeightPx,
+    commands: lessonBoardLiveCommands,
+    onPersistContentHeight: persistLessonBoardContentHeight,
   })
 
   const whiteboardContentHeightPx = lessonBoardContentHeightPx
@@ -2356,6 +2374,8 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     setStampQuestionColor,
     setTextFillColor,
     pickTextFillColor,
+    adoptTextCreationPrefsFromStyle,
+    adoptTextCreationPrefsFromSelectedText,
     setTextVisualStyle,
     setTextAlign,
     setTextFontId,

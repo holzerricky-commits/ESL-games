@@ -1,0 +1,63 @@
+/* Live class clock on the opening sequence. */
+.welcome-desk-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+  border-radius: 100px;
+  padding: 0.47em 1em;
+  background: #f4f4f5;
+  color: #1e1f21;
+  font-family: var(--font-nunito), var(--font-sans);
+  font-size: clamp(10px, 1.02cqw, 16px);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.welcome-desk-timer small {
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.welcome-desk-timer--warning {
+  background: #c47a0a;
+  color: #fff8e8;
+}
+
+.welcome-desk-timer--over {
+  background: #b91c1c;
+  color: #fef2f2;
+}
+
+.welcome-desk-timer--muted {
+  background: #f4f4f5;
+  color: #1e1f21;
+  opacity: 0.72;
+}
+
+.welcome-desk-timer-end {
+  border: 0;
+  border-radius: 100px;
+  padding: 0.47em 0.95em;
+  background: #2b2c30;
+  color: #f4f4f5;
+  font-family: var(--font-nunito), var(--font-sans);
+  font-size: clamp(10px, 1.02cqw, 16px);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.welcome-desk-timer-end:hover:not(:disabled) {
+  background: #35363b;
+}
+
+.welcome-desk-timer-end:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.welcome-desk-timer-end:focus-visible {
+  outline: 2px solid #f4f4f5;
+  outline-offset: 4px;
+}

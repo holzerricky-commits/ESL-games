@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome back, Ella</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Nunito+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700&text=%E7%83%A4%E7%AE%B1%E9%A3%9F%E8%B0%B1&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #1e1f21; }
+  body { color: #f4f4f5; font-family: 'Nunito Sans', sans-serif; }
+  button { font: inherit; }
+  .desk { container-type: inline-size; width: min(100%, 1600px); aspect-ratio: 16 / 9; margin: auto; position: relative; overflow: hidden; background: #1e1f21; }
+  .topbar { position: absolute; top: 3.3%; left: 3.5%; right: 3.5%; display: flex; align-items: center; justify-content: center; }
+  .exit { position: absolute; left: 0; display: inline-flex; align-items: center; gap: .65em; border: 0; border-radius: 100px; padding: .55em 1.05em; background: #2b2c30; color: #f4f4f5; font-size: clamp(10px, 1.15cqw, 17px); cursor: pointer; }
+  .exit span { color: #a3a4aa; font-size: 1.15em; }
+  .timer { display: flex; align-items: baseline; gap: .5em; border-radius: 100px; padding: .47em 1em; background: #f4f4f5; color: #1e1f21; font-size: clamp(10px, 1.02cqw, 16px); font-weight: 800; letter-spacing: .03em; }
+  .timer small { font-size: .72em; font-weight: 600; letter-spacing: .03em; }
+  .surface { position: absolute; width: min(78%, 1120px); left: 50%; top: 21%; transform: translateX(-50%); display: grid; grid-template-columns: 58% 42%; align-items: start; }
+  .left { min-width: 0; padding-top: 1%; }
+  h1 { margin: 0; font-size: clamp(18px, 2.8cqw, 45px); line-height: 1.12; letter-spacing: -.035em; font-weight: 800; }
+  .streak { color: #eab308; margin: .35em 0 0; font-size: clamp(10px, 1.23cqw, 19px); font-weight: 700; }
+  .pictures { display: flex; align-items: flex-start; gap: 1.8cqw; margin-top: 2.4cqw; padding-left: .4cqw; }
+  .picture { width: 9.3cqw; max-width: 148px; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: center; }
+  .flashcard { position: relative; display: flex; flex-direction: column; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border: .38cqw solid #e5decd; border-radius: .5cqw; background: #f5eedf; color: #292a28; box-shadow: 0 .28cqw 0 #b8b0a1, 0 .7cqw 1.4cqw rgba(0,0,0,.32); transition: transform .25s ease, box-shadow .25s ease; }
+  .picture:first-child .flashcard { transform: rotate(-3deg); }
+  .picture:nth-child(2) .flashcard { transform: rotate(2.5deg); }
+  .picture:hover .flashcard { transform: translateY(-.35cqw) rotate(0); box-shadow: 0 .28cqw 0 #b8b0a1, 0 1cqw 1.6cqw rgba(0,0,0,.36); }
+  .picture:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 5px; }
+  .card-art { --art-offset: 1.6cqw; position: absolute; inset: 0; display: block; background-position: center calc(0px - var(--art-offset)), center top; background-size: 100% 100%; background-repeat: no-repeat; }
+  .oven { background-image: url('./oven.png'), url('./oven.png'); }
+  .recipe { background-image: url('./recipe.png'), url('./recipe.png'); }
+  .card-caption { position: relative; display: flex; flex-direction: column; align-items: center; gap: .22em; margin-top: auto; padding: .7em .75em 1em; line-height: 1.2; }
+  .card-chinese { color: #625e57; font-family: 'Noto Sans SC', sans-serif; font-size: clamp(9px, .8cqw, 13px); font-weight: 700; }
+  .card-word { color: #292a28; font-family: 'Fraunces', Georgia, serif; font-size: clamp(12px, 1.23cqw, 20px); font-weight: 600; }
+  .card-dialog { width: min(316px, 65vh, calc(100vw - 32px)); max-width: none; max-height: none; padding: 0; overflow: visible; border: 0; background: transparent; color: #292a28; }
+  .card-dialog::backdrop { background: rgba(15, 16, 18, .82); }
+  .card-dialog .flashcard { border-width: 7px; border-radius: 9px; box-shadow: 0 5px 0 #b8b0a1, 0 22px 45px rgba(0,0,0,.45); animation: reveal .3s ease both; }
+  .card-dialog .card-art { --art-offset: clamp(20px, 5vh, 40px); }
+  .card-dialog .card-caption { gap: .4em; padding: 1em 1.25em 1.5em; }
+  .card-dialog .card-chinese { font-size: 20px; }
+  .card-dialog .card-word { margin: 0; font-size: 36px; }
+  .close-card { position: absolute; top: 12px; right: 12px; z-index: 1; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #292a28; color: #f4f4f5; font-size: 24px; line-height: 1; cursor: pointer; }
+  .close-card:focus-visible { outline: 2px solid #292a28; outline-offset: 3px; }
+  .warmup-step { margin-top: 1.8cqw; }
+  .talk-button { border: 0; border-radius: 100px; padding: .65em 1.25em; background: #f4f4f5; color: #1e1f21; font-size: clamp(10px, 1.15cqw, 18px); font-weight: 800; cursor: pointer; }
+  .talk-button:hover { background: #dededc; }
+  .sentence-step:not([hidden]) { display: flex; align-items: baseline; flex-wrap: wrap; gap: .7cqw 1.5cqw; animation: reveal .35s ease both; }
+  .sentence { margin: 0; font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: clamp(15px, 2.05cqw, 32px); line-height: 1.25; letter-spacing: -.025em; white-space: nowrap; }
+  .sentence:focus { outline: none; }
+  .back-button { border: 0; padding: 0; background: transparent; color: #a3a4aa; font-size: clamp(10px, .95cqw, 15px); text-decoration: underline; text-underline-offset: .25em; cursor: pointer; }
+  .back-button:hover { color: #f4f4f5; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(.5cqw); } to { opacity: 1; transform: translateY(0); } }
+  .blank { display: inline-block; width: 8.6cqw; border-bottom: .1em solid #eab308; margin: 0 .12em .07em; }
+  .lesson-notes { border-top: 1px solid #38393b; margin-top: 2.5cqw; padding-top: 1.8cqw; max-width: 100%; font-size: clamp(10px, 1.34cqw, 21px); line-height: 1.55; }
+  .lesson-notes p { margin: 0; }
+  .lesson-notes p + p { margin-top: .55em; }
+  .muted { color: #a3a4aa; }
+  .today { color: #a3a4aa; }
+  .right { display: flex; flex-direction: column; align-items: center; text-align: center; padding-left: 3cqw; }
+  .book { display: block; width: 19.3cqw; max-width: 305px; aspect-ratio: 333 / 442; border: 0; border-radius: 4%; background-image: url('https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-zB2cRbNbiFGi8a27V1G9TdpnUzhGhj.png'); background-size: 644% auto; background-position: 73.1% 40.56%; box-shadow: 0 1.1cqw 2.1cqw rgba(0,0,0,.22); }
+  .book-title { margin: 1.25cqw 0 0; font-size: clamp(11px, 1.36cqw, 21px); line-height: 1.3; font-weight: 700; }
+  .book-subtitle { margin: .2em 0 0; color: #a3a4aa; font-size: clamp(10px, 1.22cqw, 19px); }
+  .continue { width: 16.4cqw; max-width: 260px; margin-top: 1.55cqw; padding: .75em 1em; border: 0; border-radius: 100px; color: #1e1f21; background: #eab308; font-size: clamp(10px, 1.18cqw, 18px); font-weight: 800; cursor: pointer; }
+  .continue:hover { filter: brightness(1.08); }
+  .practice { position: absolute; bottom: 3.3%; right: 3.5%; color: #a3a4aa; text-decoration: none; font-size: clamp(9px, 1.02cqw, 16px); }
+  .practice:hover { color: #f4f4f5; }
+  .notice { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); margin: 0; color: #a3a4aa; font-size: clamp(9px, 1cqw, 15px); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<main class="desk" aria-label="Classroom welcome screen">
+  <header class="topbar">
+    <button class="exit" type="button" data-demo="Exit is not connected in this preview."><span aria-hidden="true">←</span> Exit</button>
+    <div class="timer" aria-label="126 minutes and 52 seconds left"><span>126:52</span><small>LEFT</small></div>
+  </header>
+  <div class="surface">
+    <section class="left" aria-label="Welcome and spoken warm-up">
+      <h1>Welcome back, Ella</h1>
+      <p class="streak">7 in a row</p>
+      <div class="pictures" aria-label="Flashcards. Select a card to enlarge it.">
+        <button class="picture" type="button" aria-label="Enlarge oven flashcard" data-art="oven" data-word="oven" data-chinese="烤箱"><span class="flashcard"><span class="card-art oven" aria-hidden="true"></span><span class="card-caption"><span class="card-chinese" lang="zh-Hans">烤箱</span><span class="card-word">oven</span></span></span></button>
+        <button class="picture" type="button" aria-label="Enlarge recipe flashcard" data-art="recipe" data-word="recipe" data-chinese="食谱"><span class="flashcard"><span class="card-art recipe" aria-hidden="true"></span><span class="card-caption"><span class="card-chinese" lang="zh-Hans">食谱</span><span class="card-word">recipe</span></span></span></button>
+      </div>
+      <div class="warmup-step">
+        <button class="talk-button" type="button" aria-controls="sentence-step" aria-expanded="false">Let’s talk</button>
+        <div class="sentence-step" id="sentence-step" hidden>
+          <p class="sentence" tabindex="-1">“We are going to <span class="blank" aria-label="blank"></span>.”</p>
+          <button class="back-button" type="button">Back to cards</button>
+        </div>
+      </div>
+      <div class="lesson-notes">
+        <p><span class="muted">Last time:</span> Beezus and Ramona are going to cook dinner.</p>
+        <p><span class="today">Today:</span> Tía Luisa’s fruit salad · how they make it with the oven off.</p>
+      </div>
+    </section>
+    <section class="right" aria-label="Current lesson">
+      <button class="book" type="button" aria-label="Open Journeys Grade 3, The Recipe" data-demo="The lesson is not connected in this preview."></button>
+      <p class="book-title">Journeys, Grade 3 · Unit 3</p>
+      <p class="book-subtitle">The Recipe</p>
+      <button class="continue" type="button" data-demo="The lesson is not connected in this preview.">Continue</button>
+    </section>
+  </div>
+  <a class="practice" href="#" data-demo="Extra practice is not connected in this preview.">Extra practice · Vocabulary in Context (1 left)</a>
+  <p class="notice" role="status" aria-live="polite"></p>
+</main>
+<dialog class="card-dialog" aria-labelledby="dialog-word" aria-describedby="dialog-chinese">
+  <button class="close-card" type="button" aria-label="Close enlarged flashcard" autofocus>×</button>
+  <div class="flashcard">
+    <span class="card-art" aria-hidden="true"></span>
+    <div class="card-caption"><span class="card-chinese" id="dialog-chinese" lang="zh-Hans"></span><h2 class="card-word" id="dialog-word"></h2></div>
+  </div>
+</dialog>
+<script>
+  const talkButton = document.querySelector('.talk-button');
+  const sentenceStep = document.querySelector('.sentence-step');
+  const sentence = document.querySelector('.sentence');
+  const backButton = document.querySelector('.back-button');
+  talkButton.addEventListener('click', () => {
+    sentenceStep.hidden = false;
+    talkButton.hidden = true;
+    talkButton.setAttribute('aria-expanded', 'true');
+    sentence.focus();
+  });
+  backButton.addEventListener('click', () => {
+    sentenceStep.hidden = true;
+    talkButton.hidden = false;
+    talkButton.setAttribute('aria-expanded', 'false');
+    talkButton.focus();
+  });
+  const cardDialog = document.querySelector('.card-dialog');
+  const dialogArt = cardDialog.querySelector('.card-art');
+  document.querySelectorAll('.picture').forEach(button => {
+    button.addEventListener('click', () => {
+      dialogArt.className = `card-art ${button.dataset.art}`;
+      document.querySelector('#dialog-word').textContent = button.dataset.word;
+      document.querySelector('#dialog-chinese').textContent = button.dataset.chinese;
+      cardDialog.showModal();
+    });
+  });
+  cardDialog.querySelector('.close-card').addEventListener('click', () => cardDialog.close());
+  cardDialog.addEventListener('click', event => {
+    if (event.target === cardDialog) cardDialog.close();
+  });
+  document.querySelectorAll('[data-demo]').forEach(element => {
+    element.addEventListener('click', event => {
+      event.preventDefault();
+      document.querySelector('.notice').textContent = element.dataset.demo;
+    });
+  });
+</script>
+</body>
+</html>

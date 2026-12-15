@@ -4,7 +4,7 @@ import { DAY_LABELS, fmtScheduleMinute } from '@/lib/schedule/schedule-time-labe
 
 export const DEFAULT_STUDENT_PLAN_TAB: StudentProfileTab = 'classes'
 export const DEFAULT_STUDENT_PROFILE_TAB: StudentProfileTab = 'map'
-export const DEFAULT_STUDENT_HOME_SECTION: StudentHomeSection = 'classes'
+export const DEFAULT_STUDENT_HOME_SECTION: StudentHomeSection = 'now'
 
 const STUDENT_PROFILE_PREVIEW_TABS: StudentProfileTab[] = ['map', 'avatar', 'words', 'info']
 
@@ -16,7 +16,14 @@ export function resolveStudentProfilePreviewTab(tab: string | null | undefined):
   return DEFAULT_STUDENT_PROFILE_TAB
 }
 
-const STUDENT_HOME_SECTIONS: StudentHomeSection[] = ['classes', 'curriculum', 'words', 'info']
+const STUDENT_HOME_SECTIONS: StudentHomeSection[] = [
+  'now',
+  'classes',
+  'curriculum',
+  'words',
+  'payments',
+  'info',
+]
 
 /**
  * Teacher student home (`/students/[id]`).
@@ -115,12 +122,12 @@ export function resolveStudentSetupStatus(input: {
   }
 }
 
-/** Opens the teacher student home (Next class by default). */
+/** Opens the teacher student home (Now by default). */
 export function buildStudentOpenPlanHref(studentId: string): string {
   return `/students/${studentId}?tab=${DEFAULT_STUDENT_HOME_SECTION}`
 }
 
-/** Student home — next/upcoming class section. */
+/** Student home — Classes ledger (upcoming + ended). */
 export function buildStudentClassPrepHref(studentId: string): string {
   return `/students/${studentId}?tab=classes`
 }

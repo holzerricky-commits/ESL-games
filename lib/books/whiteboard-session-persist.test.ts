@@ -9,6 +9,19 @@ import {
   resolveWhiteboardSessionCommandsOnMount,
 } from '@/lib/books/whiteboard-session-persist'
 import { hydrateWhiteboardSessionFromLegacyStorage } from '@/lib/books/whiteboard-session-hydrate'
+import { createLessonBoardPage } from '@/lib/books/lesson-board-types'
+
+function stroke(id: string) {
+  return {
+    kind: 'stroke' as const,
+    id,
+    tool: 'pen' as const,
+    points: [
+      [0.1, 0.2],
+      [0.3, 0.4],
+    ] as [number, number][],
+  }
+}
 
 const key = {
   studentId: 's1',
@@ -58,6 +71,50 @@ describe('whiteboard-session-persist', () => {
     const merged = resolveWhiteboardSessionCommandsOnMount(session, [])
     expect(merged).toHaveLength(2)
     expect(merged.find((c) => c.kind === 'text')).toMatchObject({ id: 't1', text: 'keep me' })
+  })
+
+  it('mergeLegacyInkIntoLessonBoardSession does not stack another page onto one that already has ink', () => {
+    const page1 = createLessonBoardPage({
+      id: 'page-1',
+      commands: [stroke('kept')],
+    })
+    const page2 = createLessonBoardPage({
+      id: 'page-2',
+      commands: [],
+    })
+    const doc = createEmptyWhiteboardSession(key)
+    doc.pages = [page1, page2]
+    doc.activePageId = page1.id
+    doc.commands = [...page1.commands]
+    const legacy = [
+      stroke('kept'),
+      stroke('from-later-page'),
+    ]
+    const merged = mergeLegacyInkIntoLessonBoardSession(doc, legacy)
+    expect(merged.commands.map((c) => c.id)).toEqual(['kept'])
+    expect(merged.pages[0]?.commands.map((c) => c.id)).toEqual(['kept'])
+    expect(merged.pages[1]?.commands).toHaveLength(0)
+  })
+
+  it('mergeLegacyInkIntoLessonBoardSession leaves legacy strokes on the page that already has them', () => {
+    const later = stroke('later')
+    const doc = createEmptyWhiteboardSession(key)
+    const page1 = createLessonBoardPage({ id: 'page-1', commands: [] })
+    const page2 = createLessonBoardPage({ id: 'page-2', commands: [later] })
+    doc.pages = [page1, page2]
+    doc.activePageId = page1.id
+    doc.commands = []
+    const merged = mergeLegacyInkIntoLessonBoardSession(doc, [later])
+    expect(merged.activePageId).toBe(page1.id)
+    expect(merged.commands).toHaveLength(0)
+    expect(merged.pages[1]?.commands.map((c) => c.id)).toEqual(['later'])
+  })
+
+  it('mergeLegacyInkIntoLessonBoardSession fills an empty notebook from legacy ink', () => {
+    const doc = createEmptyWhiteboardSession(key)
+    const merged = mergeLegacyInkIntoLessonBoardSession(doc, [stroke('only-legacy')])
+    expect(merged.commands.map((c) => c.id)).toEqual(['only-legacy'])
+    expect(merged.pages[0]?.commands.map((c) => c.id)).toEqual(['only-legacy'])
   })
 
   it('mergeLegacyInkIntoLessonBoardSession keeps session when legacy projection is empty', () => {

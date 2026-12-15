@@ -23,7 +23,10 @@ import {
   subscribeLessonVault,
   updateLessonVaultCard,
 } from '@/lib/lesson-vault/disk-client'
-import type { SeedInteractiveVocabPart } from '@/lib/lesson-vault/seed-from-interactive-vocab'
+import {
+  seedPartsFromTargetVocabulary,
+  type SeedInteractiveVocabPart,
+} from '@/lib/lesson-vault/seed-from-interactive-vocab'
 import {
   deleteLessonVaultPicture,
   storeRemotePictureForCard,
@@ -58,14 +61,16 @@ function partPdfPageHint(part: BookLessonPartRecord): number {
   return hint != null && Number.isFinite(hint) && hint > 0 ? Math.floor(hint) : 1
 }
 
+function vocabPartsForLesson(lesson: BookLessonRecord): BookLessonPartRecord[] {
+  return (lesson.parts ?? []).filter((part) => isVocabPartShelfTag(effectivePartStructureTag(part)))
+}
+
 async function fetchInteractiveVocabPartsForLesson(
   bookId: string,
   unitId: string,
   lesson: BookLessonRecord,
 ): Promise<SeedInteractiveVocabPart[]> {
-  const vocabParts = (lesson.parts ?? []).filter((part) =>
-    isVocabPartShelfTag(effectivePartStructureTag(part)),
-  )
+  const vocabParts = vocabPartsForLesson(lesson)
   if (vocabParts.length === 0) return []
 
   const settled = await Promise.all(
@@ -97,6 +102,59 @@ async function fetchInteractiveVocabPartsForLesson(
     }),
   )
   return settled.filter((part) => part.words.length > 0)
+}
+
+/** When interactive vocab was never saved, use lesson-frame targetVocabulary + vocab-page sentences. */
+async function fetchFrameVocabPartsForLesson(
+  bookId: string,
+  unitId: string,
+  lesson: BookLessonRecord,
+): Promise<SeedInteractiveVocabPart[]> {
+  const qs = new URLSearchParams({ bookId, unitId, lessonId: lesson.id })
+  try {
+    const res = await fetch(`/api/reading-lessons/frame?${qs.toString()}`, { cache: 'no-store' })
+    const data = (await res.json().catch(() => null)) as
+      | { ok?: boolean; frame?: { targetVocabulary?: string[] } | null }
+      | null
+    const words =
+      data?.ok && Array.isArray(data.frame?.targetVocabulary) ? data.frame.targetVocabulary : []
+    if (words.length === 0) return []
+    const vocabPart = vocabPartsForLesson(lesson)[0] ?? lesson.parts?.[0]
+    if (!vocabPart) return []
+
+    let examplesByWord: Record<string, string> = {}
+    try {
+      const exRes = await fetch('/api/lesson-vault/vocab-page-examples', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookId,
+          unitId,
+          lessonId: lesson.id,
+          partId: vocabPart.id,
+          words,
+          startPageHint: vocabPart.startPageHint,
+          endPageHint: vocabPart.endPageHint,
+        }),
+      })
+      const exData = (await exRes.json().catch(() => null)) as
+        | { ok?: boolean; examplesByWord?: Record<string, string> }
+        | null
+      if (exData?.ok && exData.examplesByWord) examplesByWord = exData.examplesByWord
+    } catch {
+      // Still seed headwords if page text is unavailable.
+    }
+
+    return seedPartsFromTargetVocabulary({
+      partId: vocabPart.id,
+      partTitle: vocabPart.title,
+      pdfPage: partPdfPageHint(vocabPart),
+      words,
+      examplesByWord,
+    })
+  } catch {
+    return []
+  }
 }
 
 interface UseLessonVaultArgs {
@@ -191,7 +249,7 @@ export function useLessonVault({
     [lessons, viewedLessonId],
   )
 
-  /** Prefill vault from book Vocabulary-part interactiveVocabulary once per student/lesson. */
+  /** Prefill vault from interactive vocab, or lesson-frame targetVocabulary when that list is missing. */
   useEffect(() => {
     const sid = studentId.trim()
     if (!sid || !selectedBook || !selectedUnit) return
@@ -210,8 +268,12 @@ export function useLessonVault({
         return
       }
       try {
-        const parts = await fetchInteractiveVocabPartsForLesson(selectedBook.id, selectedUnit.id, lesson)
+        let parts = await fetchInteractiveVocabPartsForLesson(selectedBook.id, selectedUnit.id, lesson)
         if (cancelled) return
+        if (parts.length === 0) {
+          parts = await fetchFrameVocabPartsForLesson(selectedBook.id, selectedUnit.id, lesson)
+          if (cancelled) return
+        }
         const added = seedLessonVaultFromInteractiveVocab(
           sid,
           {
@@ -300,22 +362,37 @@ export function useLessonVault({
     setViewedPartId(partId)
   }, [])
 
-  const saveFromPage = useCallback(
-    (input: { pdfPage: number; word: string; sentence: string; from?: { x: number; y: number } }) => {
+  const commitVaultSave = useCallback(
+    (input: {
+      pdfPage: number
+      word: string
+      sentence: string
+      chinese?: string
+      imageUrl?: string
+      from?: { x: number; y: number }
+      /** Toast when the card was newly added (defaults to vault lesson wording). */
+      addedToast?: (cardWord: string, lessonTitle: string, withPicture: string) => string
+      updatedSameLessonToast?: (cardWord: string) => string
+    }) => {
       if (!studentId.trim()) {
         toast.error('Open a student session to save words.')
-        return
+        return null
       }
-      if (!selectedBook || !selectedUnit) return
+      if (!selectedBook || !selectedUnit) return null
       if (!isLessonVaultHydrated()) {
         toast.error('The vault is still loading. Try again in a moment.')
-        return
+        return null
       }
       const hit = resolveLessonAndPartAtPdfPage(selectedBook, selectedUnit, null, input.pdfPage, numPages)
       if (!hit) {
         toast.error('This page is not part of a lesson yet. Outline the book to use the vault.')
-        return
+        return null
       }
+      const imageUrl =
+        input.imageUrl?.trim() ||
+        getRecentPictureFor?.(dictionaryForm(input.word, input.sentence)) ||
+        getRecentPictureFor?.(input.word) ||
+        ''
       const result = saveLessonVaultCard(
         studentId,
         {
@@ -328,18 +405,16 @@ export function useLessonVault({
           word: input.word,
           sentence: input.sentence,
           pdfPage: input.pdfPage,
-          imageUrl:
-            getRecentPictureFor?.(dictionaryForm(input.word, input.sentence)) ||
-            getRecentPictureFor?.(input.word) ||
-            '',
+          imageUrl,
+          chinese: input.chinese,
         },
         (message) => toast.error(message),
       )
-      if (!result) return
+      if (!result) return null
       if (input.from) requestVaultFlyIn({ word: result.card.word, from: input.from })
       if (open) {
-        setViewedLessonId(hit.lesson.id)
-        setViewedPartId(hit.part.id)
+        setViewedLessonId(result.card.lessonId)
+        setViewedPartId(result.card.partId || hit.part.id)
       }
       const remoteUrl = result.card.imageUrl
       if (remoteUrl && !isLocalVaultPictureUrl(remoteUrl)) {
@@ -354,11 +429,18 @@ export function useLessonVault({
       else if (!result.card.meaning.trim()) queueAutoMeanings(studentId, [result.card])
       if (!result.card.chinese.trim()) queueAutoChinese(studentId, [result.card])
       const withPicture = result.card.imageUrl ? ' with its picture' : ''
+      const reusedFromOtherLesson =
+        result.mode === 'updated' && result.card.lessonId !== hit.lesson.id
       toast.success(
         result.mode === 'updated'
-          ? `“${result.card.word}” is already in the vault — sentence updated.`
-          : `“${result.card.word}” saved to the ${hit.lesson.title} vault${withPicture}.`,
+          ? reusedFromOtherLesson
+            ? `“${result.card.word}” already in ${result.card.lessonTitle || 'the vault'} — reused that card.`
+            : (input.updatedSameLessonToast?.(result.card.word) ??
+              `“${result.card.word}” is already in the vault — sentence updated.`)
+          : (input.addedToast?.(result.card.word, hit.lesson.title, withPicture) ??
+            `“${result.card.word}” saved to the ${hit.lesson.title} vault${withPicture}.`),
       )
+      return result
     },
     [
       studentId,
@@ -371,6 +453,34 @@ export function useLessonVault({
       queueAutoMeanings,
       queueAutoChinese,
     ],
+  )
+
+  const saveFromPage = useCallback(
+    (input: { pdfPage: number; word: string; sentence: string; from?: { x: number; y: number } }) => {
+      commitVaultSave(input)
+    },
+    [commitVaultSave],
+  )
+
+  /** Translate dock Save → LESSON VAULT card for the page's lesson (not saved-words). */
+  const saveFromTranslate = useCallback(
+    (input: { word: string; chinese: string; exampleEn?: string; imageUrl?: string }) => {
+      const word = input.word.trim()
+      const chinese = input.chinese.trim()
+      if (!word || !chinese) return
+      commitVaultSave({
+        pdfPage: pageNumber,
+        word,
+        sentence: input.exampleEn?.trim() ?? '',
+        chinese,
+        imageUrl: input.imageUrl,
+        addedToast: (cardWord, lessonTitle, withPicture) =>
+          `“${cardWord}” saved to the ${lessonTitle} vault${withPicture}.`,
+        updatedSameLessonToast: (cardWord) =>
+          `“${cardWord}” is already in the vault — updated.`,
+      })
+    },
+    [commitVaultSave, pageNumber],
   )
 
   useEffect(() => {
@@ -608,6 +718,7 @@ export function useLessonVault({
     showNextLesson,
     showPageLesson,
     saveFromPage,
+    saveFromTranslate,
     findingPictureIds: findingIds,
     findMissingPictures,
     retryAutoPicture,

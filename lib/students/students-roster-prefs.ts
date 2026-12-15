@@ -1,5 +1,5 @@
 export type StudentsRosterViewMode = 'list' | 'grid'
-export type StudentsRosterStatusFilter = 'active' | 'needsSetup' | 'onBreak'
+export type StudentsRosterStatusFilter = 'active' | 'needsSetup' | 'onBreak' | 'former'
 export type StudentsRosterSort = 'name' | 'nextClass' | 'needsSetup'
 
 export interface StudentsRosterPrefs {
@@ -23,7 +23,7 @@ function isViewMode(value: unknown): value is StudentsRosterViewMode {
 }
 
 function isStatusFilter(value: unknown): value is StudentsRosterStatusFilter {
-  return value === 'active' || value === 'needsSetup' || value === 'onBreak'
+  return value === 'active' || value === 'needsSetup' || value === 'onBreak' || value === 'former'
 }
 
 function isSort(value: unknown): value is StudentsRosterSort {

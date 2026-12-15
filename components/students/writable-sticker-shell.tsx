@@ -71,7 +71,7 @@ export function WritableStickerShell({
 
   const editRing =
     showEditChrome &&
-    'shadow-[0_2px_4px_rgba(59,130,246,0.08),0_8px_20px_rgba(59,130,246,0.12)] ring-2 ring-[var(--brand-blue)]/55'
+    'shadow-[0_2px_4px_rgba(15,118,110,0.08),0_8px_20px_rgba(15,118,110,0.12)] ring-2 ring-[var(--brand-blue)]/55'
 
   const textSlotPadding: CSSProperties = {
     padding: BUBBLE_BODY_PAD_PX,

@@ -18,6 +18,7 @@ import {
 } from '@/lib/local-data/student-records-client'
 import {
   getStudentsListView,
+  markStudentFormer,
   restoreStudentFromBreak,
   STUDENT_LOCAL_DATA_CHANGED_EVENT,
 } from '@/lib/students/selectors'
@@ -45,6 +46,7 @@ export function StudentsListPage({
 }) {
   const { toast } = useToast()
   const [recordsReady, setRecordsReady] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [query, setQuery] = useState('')
   const [showAddDialog, setShowAddDialog] = useState(false)
   const [reloadTick, setReloadTick] = useState(0)
@@ -60,6 +62,11 @@ export function StudentsListPage({
   useEffect(() => {
     if (!hasStoredStudentsRosterPrefs()) return
     setPrefs(readStudentsRosterPrefs())
+  }, [])
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
+    return () => window.clearInterval(id)
   }, [])
 
   useEffect(() => {
@@ -96,12 +103,19 @@ export function StudentsListPage({
   }, [])
 
   const allStudents: StudentListItemView[] = useMemo(
-    () => (recordsReady ? getStudentsListView(bookLibrary ?? undefined, { includeOnBreak: true }) : []),
+    () =>
+      recordsReady
+        ? getStudentsListView(bookLibrary ?? undefined, { includeOnBreak: true, includeFormer: true })
+        : [],
     [recordsReady, reloadTick, bookLibrary],
   )
 
-  const activeStudents = useMemo(() => allStudents.filter((s) => !s.isOnBreak), [allStudents])
+  const activeStudents = useMemo(
+    () => allStudents.filter((s) => !s.isOnBreak && !s.isFormer),
+    [allStudents],
+  )
   const onBreakStudents = useMemo(() => allStudents.filter((s) => s.isOnBreak), [allStudents])
+  const formerStudents = useMemo(() => allStudents.filter((s) => s.isFormer), [allStudents])
   const needsSetupCount = useMemo(
     () => activeStudents.filter((s) => s.needsSetup).length,
     [activeStudents],
@@ -129,6 +143,23 @@ export function StudentsListPage({
     })
   }
 
+  const handleMoveToFormer = (student: StudentListItemView) => {
+    const confirmed = window.confirm(
+      `Move ${student.name} to former? They leave the schedule and everyday lists. History stays under Former.`,
+    )
+    if (!confirmed) return
+    const result = markStudentFormer(student.id)
+    if (!result.ok) {
+      toast({ variant: 'destructive', title: 'Could not move to former', description: result.error })
+      return
+    }
+    setReloadTick((tick) => tick + 1)
+    toast({
+      title: `${student.name} is former`,
+      description: 'Find them under Former on Students.',
+    })
+  }
+
   const updatePrefs = (patch: Partial<StudentsRosterPrefs>) => {
     const next = { ...prefsRef.current, ...patch }
     prefsRef.current = next
@@ -143,7 +174,12 @@ export function StudentsListPage({
     return parts.join(' · ')
   })()
 
-  const showingOnBreak = prefs.statusFilter === 'onBreak'
+  const listAriaLabel =
+    prefs.statusFilter === 'onBreak'
+      ? 'Students on break'
+      : prefs.statusFilter === 'former'
+        ? 'Former students'
+        : 'Students'
 
   return (
     <div className="mx-auto w-full max-w-7xl">
@@ -174,6 +210,7 @@ export function StudentsListPage({
         viewMode={prefs.viewMode}
         onViewModeChange={(viewMode: StudentsRosterViewMode) => updatePrefs({ viewMode })}
         onBreakCount={onBreakStudents.length}
+        formerCount={formerStudents.length}
         needsSetupCount={needsSetupCount}
       />
 
@@ -191,29 +228,36 @@ export function StudentsListPage({
           className="animate-in fade-in duration-200 motion-reduce:animate-none"
         >
           {prefs.viewMode === 'grid' ? (
-            <ul
-              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-              aria-label={showingOnBreak ? 'Students on break' : 'Students'}
-            >
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={listAriaLabel}>
               {displayedStudents.map((student) => (
                 <li key={student.id}>
                   <StudentGridCard
                     student={student}
+                    nowMs={nowMs}
                     onBreak={student.isOnBreak}
-                    onRestore={student.isOnBreak ? () => handleRestore(student) : undefined}
+                    isFormer={student.isFormer}
+                    onRestore={
+                      student.isOnBreak || student.isFormer ? () => handleRestore(student) : undefined
+                    }
+                    onMoveToFormer={student.isOnBreak ? () => handleMoveToFormer(student) : undefined}
                     onRemoved={() => setReloadTick((tick) => tick + 1)}
                   />
                 </li>
               ))}
             </ul>
           ) : (
-            <ul className="space-y-0.5" aria-label={showingOnBreak ? 'Students on break' : 'Students'}>
+            <ul className="space-y-0.5" aria-label={listAriaLabel}>
               {displayedStudents.map((student) => (
                 <li key={student.id}>
                   <StudentCard
                     student={student}
+                    nowMs={nowMs}
                     onBreak={student.isOnBreak}
-                    onRestore={student.isOnBreak ? () => handleRestore(student) : undefined}
+                    isFormer={student.isFormer}
+                    onRestore={
+                      student.isOnBreak || student.isFormer ? () => handleRestore(student) : undefined
+                    }
+                    onMoveToFormer={student.isOnBreak ? () => handleMoveToFormer(student) : undefined}
                     onRemoved={() => setReloadTick((tick) => tick + 1)}
                   />
                 </li>

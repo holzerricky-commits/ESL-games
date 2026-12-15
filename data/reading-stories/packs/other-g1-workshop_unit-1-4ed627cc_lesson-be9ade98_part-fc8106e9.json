@@ -1,0 +1,170 @@
+{
+  "storyId": "other-g1-workshop::unit-1-4ed627cc::lesson-be9ade98::part-fc8106e9",
+  "bookId": "other-g1-workshop",
+  "unitId": "unit-1-4ed627cc",
+  "status": "approved",
+  "stops": [
+    {
+      "id": "stop-a54978a9",
+      "label": "Lance gets mittens",
+      "displayPage": 57,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 58,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-bee1d86d",
+          "kind": "true_false",
+          "prompt": "Lance's mom gave him mittens because his hands were hot.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": false,
+          "evidenceSnippet": "His mom gave him nice red mittens in case his hands got cold.",
+          "evidenceHighlight": "in case his hands got cold"
+        }
+      ]
+    },
+    {
+      "id": "stop-fc0c7339",
+      "label": "Lance loses a mitten",
+      "displayPage": 58,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 59,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-e9315700",
+          "kind": "mcq",
+          "prompt": "What happened to one of Lance's mittens?",
+          "choices": [
+            "A. He gave it to his mom.",
+            "B. He lost it in the forest.",
+            "C. He put it in his pocket.",
+            "D. He threw it away."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "But as Lance left, he ran fast and lost a mitten at the edge of the wide forest.",
+          "evidenceHighlight": "lost a mitten at the edge of the wide forest"
+        }
+      ]
+    },
+    {
+      "id": "stop-3116b001",
+      "label": "Mice find the mitten",
+      "displayPage": 59,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 60,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-5fd7749f",
+          "kind": "true_false",
+          "prompt": "Five mice found the mitten and went inside to rest.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Five mice saw the mitten. \"This is a nice place to rest,\" they said. So the happy mice went in and rested.",
+          "evidenceHighlight": "Five mice saw the mitten. \"This is a nice place to rest,\" they said. So the happy mice went in and rested."
+        }
+      ]
+    },
+    {
+      "id": "stop-bfba0b4a",
+      "label": "Rabbit joins the mice",
+      "displayPage": 60,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 61,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-181af9f3",
+          "kind": "mcq",
+          "prompt": "Why did the rabbit go into the mitten?",
+          "choices": [
+            "A. To eat some food.",
+            "B. To hide from danger.",
+            "C. To sing a song.",
+            "D. To pick up sticks."
+          ],
+          "correctIndex": 1,
+          "correctTrue": null,
+          "evidenceSnippet": "Then, a rabbit raced by. \"This is a nice place for hiding,\" she said. So the rabbit went in and hid.",
+          "evidenceHighlight": "This is a nice place for hiding"
+        }
+      ]
+    },
+    {
+      "id": "stop-8a75106a",
+      "label": "Bear gets in",
+      "displayPage": 62,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 63,
+        "pageSide": "left",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-6aaa7f91",
+          "kind": "true_false",
+          "prompt": "The big bear went into the mitten because he wanted to get warm.",
+          "choices": [],
+          "correctIndex": null,
+          "correctTrue": true,
+          "evidenceSnippet": "Just then, a big bear came by. \"This is a nice place to get warm,\" he said. So the big bear went in.",
+          "evidenceHighlight": "This is a nice place to get warm"
+        }
+      ]
+    },
+    {
+      "id": "stop-fb5a9aaf",
+      "label": "Cricket wants space",
+      "displayPage": 63,
+      "midPageNote": null,
+      "hotspot": {
+        "pdfPage": 64,
+        "pageSide": "right",
+        "x": 0.5,
+        "y": 0.9
+      },
+      "questions": [
+        {
+          "id": "q-58bfe0b6",
+          "kind": "mcq",
+          "prompt": "What did the animals inside the mitten say to the black cricket?",
+          "choices": [
+            "A. \"Come on in!\"",
+            "B. \"We have lots of space.\"",
+            "C. \"We do not have any space.\"",
+            "D. \"It is too warm in here.\""
+          ],
+          "correctIndex": 2,
+          "correctTrue": null,
+          "evidenceSnippet": "\"We do not have any space,\" said the animals in the mitten.",
+          "evidenceHighlight": "We do not have any space"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-11-12T13:04:52.654Z",
+  "approvedAt": "2026-11-12T13:04:52.654Z",
+  "autoApprovedAt": "2026-11-12T13:04:52.654Z"
+}

@@ -46,7 +46,7 @@ async function postAuto<T>(body: Record<string, unknown>): Promise<T | null> {
 
 /**
  * Background picture finder for vault cards: reuse the student's picture for the same word,
- * else the server finds one (ARASAAC pictogram → Fluent emoji → Pixabay cartoon) and stores it.
+ * else the server finds one (Pastelki → Clipart.Free → ARASAAC → Fluent emoji → Pixabay) and stores it.
  */
 export function useVaultAutoPictures() {
   const [findingIds, setFindingIds] = useState<ReadonlySet<string>>(() => new Set())

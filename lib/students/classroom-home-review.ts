@@ -14,6 +14,8 @@ export interface ClassroomHomeReview {
   learnedWords: string[]
   answersLabel: string | null
   reviewWords: string[]
+  /** Extra practice sheets checked in this class, e.g. "Practised Past simple". */
+  extraPracticeLine: string | null
 }
 
 export function formatClassroomHomeDuration(input: {
@@ -68,7 +70,8 @@ export function classroomHomeReviewHasExtras(review: ClassroomHomeReview): boole
       review.practiced.length ||
       review.learnedWords.length ||
       review.answersLabel ||
-      review.reviewWords.length,
+      review.reviewWords.length ||
+      review.extraPracticeLine,
   )
 }
 
@@ -81,6 +84,7 @@ export function buildClassroomHomeReview(input: {
   learnedWords?: string[] | null
   answers?: ClassroomHomeAnswersLike | null
   reviewWords?: string[] | null
+  extraPracticeLine?: string | null
   nowMs?: number
 }): ClassroomHomeReview {
   return {
@@ -90,5 +94,6 @@ export function buildClassroomHomeReview(input: {
     learnedWords: capClassroomHomeWords(input.learnedWords, 6),
     answersLabel: formatClassroomHomeAnswers(input.answers),
     reviewWords: capClassroomHomeWords(input.reviewWords, 3),
+    extraPracticeLine: input.extraPracticeLine?.trim() || null,
   }
 }

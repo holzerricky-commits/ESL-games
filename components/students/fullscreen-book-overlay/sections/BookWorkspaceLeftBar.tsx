@@ -270,6 +270,10 @@ export function BookWorkspaceLeftBar({
           aria-label={translateDockOpen ? 'Close translate' : 'Open translate'}
           aria-pressed={translateDockOpen}
           title={`Translate to Chinese (${SC.translate})`}
+          onPointerDown={(e) => {
+            // Keep focus free for the Translate search field on open (mouse + pen/touch).
+            if (!translateDockOpen) e.preventDefault()
+          }}
           onClick={onTranslateDockToggle}
           data-book-translate-anchor
         >

@@ -17,7 +17,7 @@ export function GamesHub() {
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface-2)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--brand-blue)] shadow-[0_0_16px_rgba(59,130,246,0.4)]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-[var(--brand-blue)]">
               <Zap size={18} className="text-white" fill="currentColor" />
             </div>
             <div>
@@ -29,7 +29,7 @@ export function GamesHub() {
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="flex items-center justify-center w-10 h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-foreground hover:border-[var(--brand-blue)] transition-all"
+            className="flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground transition-colors hover:border-[var(--brand-blue)] hover:bg-[var(--surface-3)] hover:text-foreground"
             title="Settings"
           >
             <Settings size={18} />
@@ -54,7 +54,7 @@ export function GamesHub() {
           {GAMES.map((game) => (
             <article
               key={game.slug}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:border-[var(--brand-blue)] hover:shadow-[0_0_24px_rgba(59,130,246,0.15)]"
+              className="group flex flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] transition-colors duration-200 hover:border-[var(--brand-blue)]"
             >
               <div className="relative aspect-[3/2] w-full overflow-hidden bg-[var(--surface-3)]">
                 <Image
@@ -67,16 +67,7 @@ export function GamesHub() {
                   priority={game.slug === 'timed-challenge'}
                 />
                 <div className="absolute right-3 top-3">
-                  <Badge
-                    variant="outline"
-                    className={
-                      game.available
-                        ? 'border-[var(--brand-green)] bg-[var(--surface-2)]/95 text-[var(--brand-green)] backdrop-blur-sm'
-                        : 'border-[var(--border)] bg-[var(--surface-2)]/95 text-muted-foreground backdrop-blur-sm'
-                    }
-                  >
-                    {game.badge}
-                  </Badge>
+                  <Badge variant={game.available ? 'success' : 'secondary'}>{game.badge}</Badge>
                 </div>
               </div>
 
@@ -90,7 +81,7 @@ export function GamesHub() {
                   {game.available ? (
                     <Button
                       asChild
-                      className="w-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-bright)] text-white font-bold gap-2 shadow-[0_0_16px_rgba(59,130,246,0.25)]"
+                      className="w-full gap-2 bg-[var(--brand-blue)] font-bold text-white transition-colors hover:bg-[var(--brand-blue-bright)]"
                     >
                       <Link href={gameHref(game.slug)}>
                         Open game

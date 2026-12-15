@@ -16,7 +16,7 @@ The interface should feel:
 
 ### Core Principles
 
-- **Light is default**: Warm off-white page background, white panels, hairline borders only where structure is needed.
+- **Light is default**: Warm off-white page background, white panels, hairline borders only where structure is needed (`--line` is a true hairline, not mid-grey).
 - **Flat over nested**: One surface level per view block; spacing and typography replace box-in-box layouts.
 - **Icons over paragraphs**: Secondary actions use subtle icon buttons with tooltips; text labels reserved for primary CTAs (Start, Save, Stop).
 - **Color as meaning**: Blue = primary flow, green = success, red = incorrect/destructive, amber = highlight/wallet.
@@ -62,4 +62,11 @@ Avoid the following patterns unless there is a clear functional or aesthetic rea
 - Avoid too many competing accent colors.
 - Avoid unnecessary dividers between every item.
 - Avoid excessive use of decorative icons.
-- Avoid unnecessary visual effects that add complexity without improving usabilit
+- Avoid unnecessary visual effects that add complexity without improving usability.
+- **One rule under student-home tabs**: the tab rail owns a single hairline. Do not also put `border-b` on the profile header shell — that creates a double line under Now / Classes / Payments.
+
+### Student home
+
+- Cover can be full-bleed; profile identity + tabs share the main pane width (`max-w-7xl`).
+- Section content (Now, Classes, Books, Learning, **Payments**, Settings) uses that same width — no nested max-width that leaves awkward gutters.
+- Interactive teacher forms (**Payments**, Settings) may sit in one bordered panel with icon + title + one-line hint. Do not stack full-width horizontal rules between every field.

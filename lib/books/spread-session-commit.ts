@@ -8,6 +8,7 @@ import type { ShapeCommitOptions, TwoPointShapeKind } from '@/lib/books/spread-c
 import { splitTwoPointShapeCommandsViaClientRects } from '@/lib/books/spread-command-split'
 import {
   splitSpreadNormPolylineViaClientRects,
+  spreadInkLayoutIsMeasured,
   spreadNormPointToPageNorm,
   type PageRect,
   type SpreadInkLayout,
@@ -272,6 +273,63 @@ export function mergeSpreadSessionPageOwnedFromOwnerPages(
   const seen = new Set(mappedFromPages.map((c) => c.id))
   const sessionOnly = sessionPageOwned.filter((c) => !seen.has(c.id))
   return [...withoutPageOwned, ...mappedFromPages, ...sessionOnly]
+}
+
+function commandIdSet(commands: readonly AnnotationCommand[]): Set<string> {
+  return new Set(commands.map((cmd) => cmd.id))
+}
+
+function commandListsEqual(a: readonly AnnotationCommand[], b: readonly AnnotationCommand[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]
+    const right = b[i]
+    if (left === right) continue
+    if (JSON.stringify(left) !== JSON.stringify(right)) return false
+  }
+  return true
+}
+
+/**
+ * Open-time merge. Pen, marker, and shapes stay if they exist on either the spread
+ * checkpoint or the page copy: the side with more of those marks is the base, and
+ * ids that exist only on the other side are kept. Text, stickies, stamps, and
+ * callouts still prefer the page copy, with session-only labels kept.
+ *
+ * An unmeasured layout returns the session unchanged so coordinates are not
+ * collapsed to the origin. A saved empty session (revision > 0) stays empty so
+ * an intentional clear is not rebuilt from an older page backup.
+ */
+export function mergeSpreadSessionKeepingRicherInk(
+  sessionCommands: readonly AnnotationCommand[],
+  leftCommands: readonly AnnotationCommand[],
+  rightCommands: readonly AnnotationCommand[],
+  layout: SpreadInkLayout,
+  sessionRevision = 0,
+): AnnotationCommand[] {
+  if (sessionCommands.length === 0 && sessionRevision > 0) return []
+  if (!spreadInkLayoutIsMeasured(layout)) return [...sessionCommands]
+
+  const fromPages = hydrateSpreadSessionFromOwnerPages(leftCommands, rightCommands, layout)
+  const sessionMarks = sessionCommands.filter((cmd) => !isPageOwnedSpreadCommand(cmd))
+  const pageMarks = fromPages.filter((cmd) => !isPageOwnedSpreadCommand(cmd))
+  const pageIsRicher = pageMarks.length > sessionMarks.length
+  const baseMarks = pageIsRicher ? pageMarks : sessionMarks
+  const otherMarks = pageIsRicher ? sessionMarks : pageMarks
+  const baseIds = commandIdSet(baseMarks)
+  const marks = [...baseMarks, ...otherMarks.filter((cmd) => !baseIds.has(cmd.id))]
+
+  const pageOwned = mergeSpreadSessionPageOwnedFromOwnerPages(
+    sessionCommands,
+    leftCommands,
+    rightCommands,
+    layout,
+  ).filter(isPageOwnedSpreadCommand)
+
+  const merged = [...marks, ...pageOwned]
+  // Same ink: keep the original command objects so opening does not mark the session dirty.
+  if (commandListsEqual(sessionCommands, merged)) return [...sessionCommands]
+  return merged
 }
 
 /** @deprecated Use mergeSpreadSessionPageOwnedFromOwnerPages */

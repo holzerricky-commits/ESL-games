@@ -58,10 +58,10 @@ export function TeachingHoursSheet({ open, onOpenChange, config, onSave }: Teach
                   aria-label={label}
                   onClick={() => toggleWorkingDay(day)}
                   className={cn(
-                    'chrome-motion h-9 min-w-9 rounded-full px-3 text-[13px] font-semibold tracking-tight',
+                    'chrome-motion h-9 min-w-9 rounded-md px-3 text-[13px] font-semibold tracking-tight',
                     active
-                      ? 'bg-[var(--brand-blue)] text-white'
-                      : 'bg-[var(--surface-3)] text-muted-foreground hover:bg-[var(--surface-4)]',
+                      ? 'bg-[var(--ink)] text-[var(--paper)]'
+                      : 'border border-[var(--line)] bg-[var(--paper)] text-[var(--mute)] hover:bg-[var(--wash)]',
                   )}
                 >
                   {label}

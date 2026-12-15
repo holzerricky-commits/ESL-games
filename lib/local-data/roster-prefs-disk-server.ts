@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { ROSTER_PREFS_JSON_PATH, STUDENT_RECORDS_DIR } from '@/lib/local-data/student-records-paths'
+import { readFile } from 'node:fs/promises'
+import { ROSTER_PREFS_JSON_PATH } from '@/lib/local-data/student-records-paths'
+import { writeJsonFileAtomic } from '@/lib/local-data/write-json-file-atomic'
 import {
   DEFAULT_STUDENTS_ROSTER_PREFS,
   normalizeStudentsRosterPrefs,
@@ -15,13 +16,6 @@ function enqueueWrite<T>(writer: () => Promise<T>): Promise<T> {
     () => undefined,
   )
   return run
-}
-
-async function writeJsonFileAtomic(path: string, value: unknown): Promise<void> {
-  await mkdir(STUDENT_RECORDS_DIR, { recursive: true })
-  const tmp = `${path}.tmp`
-  await writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
-  await rename(tmp, path)
 }
 
 export async function readRosterPrefsFromDisk(): Promise<StudentsRosterPrefs> {

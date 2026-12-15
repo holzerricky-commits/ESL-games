@@ -92,6 +92,38 @@ describe('text-label-chrome-bounds', () => {
     expect(filledBox!.h).toBeGreaterThan(0)
     expect(filledBox!.w).toBeGreaterThan(0)
   })
+
+  it('translation chip select ring hugs the compact preview, not the filled edit shell', () => {
+    const chip = textCmd({
+      text: '你好',
+      visualStyle: 'filled',
+      fontId: 'ui-sans',
+      fillColor: '#2a2a2e',
+      color: '#fafafa',
+      fontSizeNorm: 20 / heightPx,
+    })
+    const select = textLabelChromeBounds(chip, widthPx, heightPx, { mode: 'select' })
+    const edit = textLabelChromeBounds(chip, widthPx, heightPx, { mode: 'edit' })
+    expect(select).not.toBeNull()
+    expect(edit).not.toBeNull()
+    expect(select!.h).toBeLessThan(edit!.h)
+    expect(select!.w).toBeLessThanOrEqual(edit!.w)
+  })
+
+  it('translation chip select width stays content-tight after a large font resize', () => {
+    const chip = textCmd({
+      text: '请',
+      visualStyle: 'filled',
+      fontId: 'ui-sans',
+      fillColor: '#2a2a2e',
+      color: '#fafafa',
+      fontSizeNorm: 72 / heightPx,
+    })
+    const select = textLabelChromeBounds(chip, widthPx, heightPx, { mode: 'select' })
+    expect(select).not.toBeNull()
+    // Outer width should be ~ glyph + 12px pad, not a loose canvas em-box.
+    expect(select!.w * widthPx).toBeLessThan(72 + 12 + 8)
+  })
 })
 
 /**

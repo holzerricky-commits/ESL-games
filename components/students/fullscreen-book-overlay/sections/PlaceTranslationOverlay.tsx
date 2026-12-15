@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   TRANSLATION_CHIP_CURSOR_NUDGE_X_PX,
   TRANSLATION_CHIP_PREVIEW_CLASS,
+  translationChipPreviewStyle,
 } from '@/lib/translate/place-translation-chip'
 
 export type PlaceFromTranslateSurface = 'book' | 'whiteboard'
@@ -137,7 +138,9 @@ export function PlaceTranslationOverlay({
             }}
             aria-hidden
           >
-            <span className={TRANSLATION_CHIP_PREVIEW_CLASS}>{text}</span>
+            <span className={TRANSLATION_CHIP_PREVIEW_CLASS} style={translationChipPreviewStyle()}>
+              {text}
+            </span>
           </div>
         )
       ) : null}

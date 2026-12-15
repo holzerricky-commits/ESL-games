@@ -3,11 +3,14 @@ import {
   Barlow_Condensed,
   Caveat,
   Comic_Neue,
+  Fraunces,
   Fredoka,
   Inter,
   Kalam,
   Lexend,
+  Noto_Sans_SC,
   Nunito,
+  Nunito_Sans,
   Space_Mono,
 } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
@@ -19,6 +22,21 @@ const nunito = Nunito({
   subsets: ['latin'],
   weight: ['400', '600', '700', '800'],
   variable: '--font-nunito',
+})
+const nunitoSans = Nunito_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-nunito-sans',
+})
+const notoSansSc = Noto_Sans_SC({
+  weight: ['500', '700'],
+  variable: '--font-noto-sans-sc',
+  preload: false,
+})
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  weight: ['500', '600'],
+  variable: '--font-fraunces',
 })
 const lexend = Lexend({
   subsets: ['latin'],
@@ -81,9 +99,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.variable} ${nunito.variable} ${lexend.variable} ${fredoka.variable} ${comicNeue.variable} ${kalam.variable} ${caveat.variable} ${spaceMono.variable} ${barlowCondensed.variable} font-sans antialiased`}
+        className={`${inter.variable} ${nunito.variable} ${nunitoSans.variable} ${notoSansSc.variable} ${fraunces.variable} ${lexend.variable} ${fredoka.variable} ${comicNeue.variable} ${kalam.variable} ${caveat.variable} ${spaceMono.variable} ${barlowCondensed.variable} font-sans antialiased`}
         suppressHydrationWarning
       >
         {children}

@@ -9,7 +9,9 @@ function stub(partial: Partial<StudentListItemView> & Pick<StudentListItemView, 
   return {
     studentKey: partial.name.toLowerCase(),
     avatarUrl: undefined,
+    coverPhotoUrl: undefined,
     levelLabel: 'Level 1',
+    timeZone: 'Asia/Shanghai',
     progressLabel: '0% progress',
     coinsLabel: 'Coins: 0',
     currentChallengeLabel: 'No challenges assigned yet',
@@ -17,6 +19,7 @@ function stub(partial: Partial<StudentListItemView> & Pick<StudentListItemView, 
     lastActiveLabel: 'No activity yet',
     nextClassLabel: 'No upcoming class',
     nextClassAt: null,
+    nextClassId: null,
     curriculumBookLabel: '—',
     curriculumUnitLabel: '—',
     curriculumPageLabel: '—',
@@ -29,6 +32,8 @@ function stub(partial: Partial<StudentListItemView> & Pick<StudentListItemView, 
     finishSetupHref: `/students/${partial.id}?setup=1`,
     openPlanHref: `/students/${partial.id}?tab=classes`,
     isOnBreak: false,
+    isFormer: false,
+    paymentMarker: null,
     ...partial,
   }
 }
@@ -53,12 +58,20 @@ describe('students-roster-view', () => {
     needsSetup: false,
     isOnBreak: true,
   })
+  const lin = stub({
+    id: 'l',
+    name: 'Lin',
+    nextClassAt: null,
+    needsSetup: false,
+    isFormer: true,
+  })
 
   it('filters by status', () => {
-    const all = [alex, mei, zoe]
+    const all = [alex, mei, zoe, lin]
     expect(filterStudentsByRosterStatus(all, 'active').map((s) => s.id)).toEqual(['a', 'm'])
     expect(filterStudentsByRosterStatus(all, 'needsSetup').map((s) => s.id)).toEqual(['m'])
     expect(filterStudentsByRosterStatus(all, 'onBreak').map((s) => s.id)).toEqual(['z'])
+    expect(filterStudentsByRosterStatus(all, 'former').map((s) => s.id)).toEqual(['l'])
   })
 
   it('sorts by name, next class, and needs setup', () => {

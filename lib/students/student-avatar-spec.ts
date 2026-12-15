@@ -63,3 +63,53 @@ export function buildStudentAvatarDiceBearUrl(spec: StudentAvatarDiceBearSpec, s
   })
   return `https://api.dicebear.com/9.x/${spec.style}/png?${params}`
 }
+
+export function isStudentAvatarDiceBearStyle(value: string): value is StudentAvatarDiceBearStyle {
+  return (STUDENT_AVATAR_DICEBEAR_STYLES as readonly string[]).includes(value)
+}
+
+export function specsEqual(a: StudentAvatarDiceBearSpec, b: StudentAvatarDiceBearSpec): boolean {
+  return a.style === b.style && a.seed === b.seed && a.backgroundColor === b.backgroundColor
+}
+
+/**
+ * Build a library grid for one style: student's default face first (when it matches the style),
+ * then alternate seeds. `shuffleKey` changes the alternate set (Shuffle button).
+ */
+export function buildStudentAvatarLibraryGrid(args: {
+  studentId: string
+  name: string
+  style: StudentAvatarDiceBearStyle
+  count?: number
+  shuffleKey?: number
+}): StudentAvatarDiceBearSpec[] {
+  const count = Math.max(1, args.count ?? 12)
+  const shuffleKey = args.shuffleKey ?? 0
+  const defaultSpec = buildStudentAvatarDiceBearSpec(args.studentId, args.name)
+  const baseHash = hashString(`${args.studentId}:${args.style}:${shuffleKey}`)
+
+  const results: StudentAvatarDiceBearSpec[] = []
+  const seen = new Set<string>()
+
+  const push = (spec: StudentAvatarDiceBearSpec) => {
+    const key = `${spec.style}|${spec.seed}|${spec.backgroundColor}`
+    if (seen.has(key)) return
+    seen.add(key)
+    results.push(spec)
+  }
+
+  if (defaultSpec.style === args.style) {
+    push(defaultSpec)
+  }
+
+  let i = 0
+  while (results.length < count && i < count * 4) {
+    const h = (baseHash + i * 2654435761) >>> 0
+    const backgroundColor = pickFrom(STUDENT_AVATAR_BACKGROUND_COLORS, h >>> 4)
+    const seed = `${args.studentId}-${args.style}-${shuffleKey}-${i}`
+    push({ style: args.style, seed, backgroundColor })
+    i += 1
+  }
+
+  return results
+}

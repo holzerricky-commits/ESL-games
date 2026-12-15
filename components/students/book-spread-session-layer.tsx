@@ -500,7 +500,9 @@ export function BookSpreadSessionLayer({
           if (sliceCommands.length === 0) return null
           const sliceCmd = sliceCommands[0]!
           const isTextOrSticky = sliceCmd.kind === 'text' || sliceCmd.kind === 'sticky'
-          if (isTextOrSticky && !domConfig?.enabled) return null
+          // Paint labels whenever DOM config exists — even if interaction is off
+          // (e.g. LESSON BOARD open: chips stay visible on the uncovered book).
+          if (isTextOrSticky && !domConfig) return null
           return (
             <BookPageAnnotationDomLayer
               key={`spread-dom-${slice.zIndex}`}

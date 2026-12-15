@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnnotationCommand } from '@/lib/books/annotation-command-types'
 import {
   lessonBoardHeightToKeepOneViewportBelowView,
@@ -39,7 +39,8 @@ interface UseLessonBoardPageRunwayArgs {
   storedContentHeightPx: number
   activePageId: string
   commands: readonly AnnotationCommand[]
-  onPersistContentHeight: (heightPx: number) => void
+  /** `pageId` is the page the height was measured for. Ignore the write if the notebook has moved on. */
+  onPersistContentHeight: (heightPx: number, pageId: string) => void
 }
 
 export function useLessonBoardPageRunway({
@@ -51,6 +52,9 @@ export function useLessonBoardPageRunway({
   commands,
   onPersistContentHeight,
 }: UseLessonBoardPageRunwayArgs) {
+  const activePageIdRef = useRef(activePageId)
+  activePageIdRef.current = activePageId
+
   const resolveHeight = useCallback(
     (stored = storedContentHeightPx) => {
       const width = Math.max(1, logicalWidthPx)
@@ -72,7 +76,7 @@ export function useLessonBoardPageRunway({
     setContentHeightPx(resolved)
     if (resolved !== storedContentHeightPx && storedContentHeightPx > 0) {
       if (commands.length === 0 && resolved < storedContentHeightPx) {
-        onPersistContentHeight(resolved)
+        onPersistContentHeight(resolved, activePageId)
       }
     }
   }, [
@@ -93,14 +97,16 @@ export function useLessonBoardPageRunway({
       if (maxY < GROWTH_BAND_THRESHOLD) return
       const min = lessonBoardMinContentHeightPx(Math.max(1, logicalWidthPx), viewportHeightPx)
       const max = lessonBoardMaxContentHeightPx(viewportHeightPx)
+      const pageIdAtMeasure = activePageId
       setContentHeightPx((prev) => {
+        if (activePageIdRef.current !== pageIdAtMeasure) return prev
         const needed = Math.ceil(maxY * prev + viewportHeightPx)
         const next = Math.min(max, Math.max(prev, min, needed))
-        if (next !== prev) onPersistContentHeight(next)
+        if (next !== prev) onPersistContentHeight(next, pageIdAtMeasure)
         return next
       })
     },
-    [enabled, logicalWidthPx, onPersistContentHeight, viewportHeightPx],
+    [activePageId, enabled, logicalWidthPx, onPersistContentHeight, viewportHeightPx],
   )
 
   /**
@@ -114,18 +120,20 @@ export function useLessonBoardPageRunway({
       const maxY = maxNormY(cmds)
       if (maxY <= 0 || maxY >= GROWTH_BAND_THRESHOLD) return
       const min = lessonBoardMinContentHeightPx(Math.max(1, logicalWidthPx), viewportHeightPx)
+      const pageIdAtMeasure = activePageId
       setContentHeightPx((prev) => {
+        if (activePageIdRef.current !== pageIdAtMeasure) return prev
         const contentBottomPx = maxY * prev
         const unusedPx = prev - contentBottomPx
         // More than two blank viewports under content → trim down to one blank viewport.
         if (unusedPx <= viewportHeightPx * 2) return prev
         const next = Math.max(min, Math.ceil(contentBottomPx + viewportHeightPx))
         if (next >= prev - 8) return prev
-        onPersistContentHeight(next)
+        onPersistContentHeight(next, pageIdAtMeasure)
         return next
       })
     },
-    [enabled, logicalWidthPx, onPersistContentHeight, viewportHeightPx],
+    [activePageId, enabled, logicalWidthPx, onPersistContentHeight, viewportHeightPx],
   )
 
   useEffect(() => {
@@ -138,18 +146,20 @@ export function useLessonBoardPageRunway({
     (scrollTopPx: number) => {
       if (!enabled || viewportHeightPx <= 0) return
       const max = lessonBoardMaxContentHeightPx(viewportHeightPx)
+      const pageIdAtMeasure = activePageId
       setContentHeightPx((prev) => {
+        if (activePageIdRef.current !== pageIdAtMeasure) return prev
         const next = lessonBoardHeightToKeepOneViewportBelowView(
           scrollTopPx,
           viewportHeightPx,
           prev,
           max,
         )
-        if (next !== prev) onPersistContentHeight(next)
+        if (next !== prev) onPersistContentHeight(next, pageIdAtMeasure)
         return next
       })
     },
-    [enabled, onPersistContentHeight, viewportHeightPx],
+    [activePageId, enabled, onPersistContentHeight, viewportHeightPx],
   )
 
   return {

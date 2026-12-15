@@ -175,7 +175,7 @@ describe('pickReliableVoice', () => {
 })
 
 describe('resolveSpeakVoices', () => {
-  it('Chinese: Google + Huihui → primary Huihui, no fallback', () => {
+  it('Chinese: Google + Huihui → primary Google, fallback Huihui', () => {
     const pair = resolveSpeakVoices(
       [
         { lang: 'zh-CN', name: 'Google 普通话（中国大陆）', localService: false },
@@ -187,8 +187,8 @@ describe('resolveSpeakVoices', () => {
       ],
       'zh',
     )
-    expect(pair.primary?.name).toContain('Huihui')
-    expect(pair.fallback).toBeNull()
+    expect(pair.primary?.name).toContain('Google')
+    expect(pair.fallback?.name).toContain('Huihui')
   })
 
   it('Chinese: Google only → primary Google, no fallback', () => {
@@ -197,6 +197,43 @@ describe('resolveSpeakVoices', () => {
       'zh',
     )
     expect(pair.primary?.name).toContain('Google')
+    expect(pair.fallback).toBeNull()
+  })
+
+  it('Chinese: Xiaoxiao Natural + Huihui → primary Xiaoxiao, fallback Huihui', () => {
+    const pair = resolveSpeakVoices(
+      [
+        {
+          lang: 'zh-CN',
+          name: 'Microsoft Xiaoxiao Online (Natural) - Chinese (Simplified)',
+          localService: false,
+        },
+        {
+          lang: 'zh-CN',
+          name: 'Microsoft Huihui Desktop - Chinese (Simplified)',
+          localService: false,
+        },
+      ],
+      'zh',
+    )
+    expect(pair.primary?.name).toContain('Xiaoxiao')
+    expect(pair.fallback?.name).toContain('Huihui')
+  })
+
+  it('Chinese: sticky reliable skips Google', () => {
+    const pair = resolveSpeakVoices(
+      [
+        { lang: 'zh-CN', name: 'Google 普通话（中国大陆）', localService: false },
+        {
+          lang: 'zh-CN',
+          name: 'Microsoft Huihui Desktop - Chinese (Simplified)',
+          localService: false,
+        },
+      ],
+      'zh',
+      { stickyReliableOnly: true },
+    )
+    expect(pair.primary?.name).toContain('Huihui')
     expect(pair.fallback).toBeNull()
   })
 

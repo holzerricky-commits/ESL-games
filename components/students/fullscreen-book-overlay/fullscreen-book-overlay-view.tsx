@@ -8,6 +8,7 @@ import { ReadingCheckLiveShelf } from '@/components/books/reading-check-live-she
 import type { ReadingCheckLivePin } from '@/components/students/fullscreen-book-overlay/sections/ReadingCheckHotspotPlacementLayer'
 import type { ReadingCheckQuestionPinTone } from '@/components/books/reading-check-question-pin'
 import type {
+  BookReaderPlace,
   BookReaderSpread,
   PrepReadingCheckPins,
 } from '@/components/students/fullscreen-book-overlay/types'
@@ -48,9 +49,10 @@ import { TranslateToolPanel } from './sections/TranslateToolPanel'
 import { PictureSearchToolPanel } from './sections/PictureSearchToolPanel'
 import { LessonVaultMotionLayer } from './sections/LessonVaultMotionLayer'
 import { LessonVaultPanel } from './sections/LessonVaultPanel'
-import { useLessonGrammar, useLessonGrammarHints } from './hooks/useLessonGrammar'
 import { useLessonVault } from './hooks/useLessonVault'
-import { LessonVaultReviewStage, type ReviewSection } from './sections/LessonVaultReviewStage'
+import { LessonVaultReviewStage } from './sections/LessonVaultReviewStage'
+import { ExtraPracticeStage } from './sections/ExtraPracticeStage'
+import { usePracticeSheets } from './hooks/usePracticeSheets'
 import {
   cardsForStory,
   defaultStoryPartId,
@@ -83,7 +85,13 @@ import {
 } from '@/lib/books/board-paste-placement'
 import { downscaleImageFile } from '@/lib/books/clipboard-image'
 import { toast } from 'sonner'
-import { warmSpeechVoices } from '@/lib/audio/speak-text'
+import { speakEnglish, warmSpeechVoices } from '@/lib/audio/speak-text'
+import { vaultWordKey } from '@/lib/lesson-vault/dictionary-form'
+import { cardReviewStatus } from '@/lib/lesson-vault/review-status'
+import type {
+  InteractiveVocabCalloutModel,
+  InteractiveVocabHitPayload,
+} from '@/components/students/fullscreen-book-overlay/sections/InteractiveVocabHighlightLayer'
 import { getUnitReaderBounds } from '@/lib/books/page-range'
 import {
   BOOK_BOTTOM_CHROME_HEIGHT,
@@ -128,6 +136,7 @@ function liveCheckPinTone(result: string | null | undefined): ReadingCheckQuesti
 export function FullscreenBookOverlayView({
   vm,
   onClose,
+  onOpenOpening,
   topChrome,
   deskRail,
   deskRailOpen = false,
@@ -136,11 +145,14 @@ export function FullscreenBookOverlayView({
   focusPdfPage = null,
   prepReadingCheckPins = null,
   onSpreadChange,
+  onReadingPlaceChange,
   preferOpenExercises = false,
+  preferExtraPractice = false,
   onSwitchTeachingBook,
 }: {
   vm: FullscreenBookOverlayViewModel
   onClose: () => void
+  onOpenOpening?: () => void
   topChrome?: ReactNode
   deskRail?: ReactNode
   deskRailOpen?: boolean
@@ -149,7 +161,9 @@ export function FullscreenBookOverlayView({
   focusPdfPage?: number | null
   prepReadingCheckPins?: PrepReadingCheckPins | null
   onSpreadChange?: (spread: BookReaderSpread) => void
+  onReadingPlaceChange?: (place: BookReaderPlace | null) => void
   preferOpenExercises?: boolean
+  preferExtraPractice?: boolean
   onSwitchTeachingBook?: (bookId: string, unitId: string) => void
 }) {
   const overlayRootRef = vm.overlayRootRef
@@ -369,6 +383,8 @@ export function FullscreenBookOverlayView({
     setStickerKind,
     setWritableStickerVariant,
     pickTextFillColor,
+    adoptTextCreationPrefsFromStyle,
+    adoptTextCreationPrefsFromSelectedText,
     setTextFillColor,
     setTextVisualStyle,
     setTextAlign,
@@ -1041,6 +1057,10 @@ export function FullscreenBookOverlayView({
   const [coachUrl, setCoachUrl] = useState<string | null>(null)
   const [interactiveVocabOpen, setInteractiveVocabOpen] = useState(false)
   const [interactiveVocabActiveWordId, setInteractiveVocabActiveWordId] = useState<string | null>(null)
+  const [interactiveVocabCallout, setInteractiveVocabCallout] = useState<InteractiveVocabCalloutModel | null>(
+    null,
+  )
+  const [vaultFocusCardId, setVaultFocusCardId] = useState<string | null>(null)
   const [pictureSearchInitialQuery, setPictureSearchInitialQuery] = useState('')
   const [readingChecksOpen, setReadingChecksOpen] = useState(false)
   const [liveCheckStopId, setLiveCheckStopId] = useState<string | null>(null)
@@ -1116,12 +1136,16 @@ export function FullscreenBookOverlayView({
     if (!interactiveVocabPack) {
       setInteractiveVocabOpen(false)
       setInteractiveVocabActiveWordId(null)
+      setInteractiveVocabCallout(null)
     }
   }, [interactiveVocabPack])
 
-  const openInteractiveVocabWord = useCallback((wordId: string) => {
-    setInteractiveVocabActiveWordId(wordId)
-    setInteractiveVocabOpen(true)
+  useEffect(() => {
+    setInteractiveVocabCallout(null)
+  }, [pageNumber])
+
+  const dismissInteractiveVocabCallout = useCallback(() => {
+    setInteractiveVocabCallout(null)
   }, [])
 
   const openPictureSearchForWord = useCallback(
@@ -1380,9 +1404,65 @@ export function FullscreenBookOverlayView({
     open: vaultDrawerOpen,
     getRecentPictureFor,
   })
+
+  const findVaultCardForVocabWord = useCallback(
+    (word: string) => {
+      const lessonId = lessonVault.pageLesson?.id
+      if (!lessonId) return null
+      const key = vaultWordKey(word)
+      return lessonVault.lessonCards(lessonId).find((card) => vaultWordKey(card.word) === key) ?? null
+    },
+    [lessonVault],
+  )
+
+  const handleInteractiveVocabHit = useCallback(
+    (hit: InteractiveVocabHitPayload) => {
+      const packWord = interactiveVocabPack?.words.find((w) => w.id === hit.wordId)
+      if (!packWord) return
+      speakEnglish(packWord.word)
+      setInteractiveVocabCallout({
+        wordId: packWord.id,
+        word: packWord.word,
+        definition: packWord.definition,
+        pdfPage: hit.pdfPage,
+        x: hit.x,
+        y: hit.y,
+        w: hit.w,
+        h: hit.h,
+      })
+      const card = findVaultCardForVocabWord(packWord.word)
+      if (card && cardReviewStatus(card) === 'unchecked') {
+        lessonVault.saveReviewStatuses([{ cardId: card.id, status: 'practising' }], { quiet: true })
+      }
+    },
+    [interactiveVocabPack, findVaultCardForVocabWord, lessonVault],
+  )
+
+  const speakInteractiveVocabCallout = useCallback(() => {
+    if (!interactiveVocabCallout) return
+    speakEnglish(interactiveVocabCallout.word)
+  }, [interactiveVocabCallout])
+
+  const openInteractiveVocabCalloutCard = useCallback(() => {
+    if (!interactiveVocabCallout) return
+    const word = interactiveVocabCallout.word
+    setInteractiveVocabCallout(null)
+    lessonVault.showPageLesson()
+    lessonVault.setViewedStory(null)
+    const card = findVaultCardForVocabWord(word)
+    setClassToolId('vault')
+    if (!card) {
+      toast.message(`“${word}” is not in the vault yet.`)
+      return
+    }
+    setVaultFocusCardId(card.id)
+  }, [interactiveVocabCallout, findVaultCardForVocabWord, lessonVault, setClassToolId])
+
   const [vaultReviewLessonId, setVaultReviewLessonId] = useState<string | null>(null)
   const [vaultReviewPartId, setVaultReviewPartId] = useState<string | null>(null)
   const [vaultReviewOpen, setVaultReviewOpen] = useState(false)
+  const [extraPracticeOpen, setExtraPracticeOpen] = useState(false)
+  const practiceSheets = usePracticeSheets()
   const vaultReviewIndex = vaultReviewLessonId
     ? lessonVault.lessons.findIndex((l) => l.id === vaultReviewLessonId)
     : -1
@@ -1410,26 +1490,11 @@ export function FullscreenBookOverlayView({
       setVaultReviewPartId(null)
     }
   }, [vaultReviewStoryScopes, vaultReviewPartId])
-  const lessonGrammar = useLessonGrammar({ studentId, library, selectedBook, selectedUnit, numPages })
-  const vaultReviewGrammarItems = lessonGrammar.lessonItems(vaultReviewLessonId)
-  const vaultReviewGrammarHints = useLessonGrammarHints(
-    vaultReviewOpen && selectedBook && selectedUnit && vaultReviewLessonId
-      ? { bookId: selectedBook.id, unitId: selectedUnit.id, lessonId: vaultReviewLessonId }
-      : null,
-  )
-  const [vaultReviewSection, setVaultReviewSection] = useState<ReviewSection>('words')
   const reviewEntryLessonId =
     (vaultDrawerOpen ? lessonVault.viewedLesson?.id : lessonVault.pageLesson?.id) ?? lessonVault.pageLesson?.id ?? null
   const reviewEntryWordCount = lessonVault.lessonCards(reviewEntryLessonId).length
-  const reviewEntryGrammarCount = lessonGrammar.lessonItems(reviewEntryLessonId).length
-  /** Keeps the last section unless it is empty and the other one is not. */
-  const reviewEntrySection: ReviewSection =
-    vaultReviewSection === 'words' && reviewEntryWordCount === 0 && reviewEntryGrammarCount > 0
-      ? 'grammar'
-      : vaultReviewSection === 'grammar' && reviewEntryGrammarCount === 0 && reviewEntryWordCount > 0
-        ? 'words'
-        : vaultReviewSection
   const openVaultReview = useCallback(() => {
+    setExtraPracticeOpen(false)
     setVaultReviewLessonId(reviewEntryLessonId)
     if (vaultDrawerOpen) {
       setVaultReviewPartId(lessonVault.viewedPartId)
@@ -1438,12 +1503,10 @@ export function FullscreenBookOverlayView({
       const scopes = storyScopes(lessonVault.lessonCards(reviewEntryLessonId), lesson?.parts ?? [])
       setVaultReviewPartId(defaultStoryPartId(scopes, lessonVault.pagePartId))
     }
-    setVaultReviewSection(reviewEntrySection)
     setVaultReviewOpen(true)
     if (classToolId === 'vault') setClassToolId(null)
   }, [
     reviewEntryLessonId,
-    reviewEntrySection,
     classToolId,
     setClassToolId,
     vaultDrawerOpen,
@@ -1453,6 +1516,23 @@ export function FullscreenBookOverlayView({
     lessonVault.pagePartId,
   ])
   const closeVaultReview = useCallback(() => setVaultReviewOpen(false), [])
+  const closeExtraPractice = useCallback(() => setExtraPracticeOpen(false), [])
+  const activateExtraPractice = useCallback(() => {
+    if (extraPracticeOpen) {
+      setExtraPracticeOpen(false)
+      return
+    }
+    setVaultReviewOpen(false)
+    setExtraPracticeOpen(true)
+    if (classToolId === 'vault') setClassToolId(null)
+  }, [extraPracticeOpen, classToolId, setClassToolId])
+
+  useEffect(() => {
+    if (!open || !userPresented || !preferExtraPractice) return
+    setVaultReviewOpen(false)
+    setExtraPracticeOpen(true)
+    if (classToolId === 'vault') setClassToolId(null)
+  }, [open, userPresented, preferExtraPractice, classToolId, setClassToolId])
   const [vaultReviewHomeTick, setVaultReviewHomeTick] = useState(0)
   /** Open review, or return to its overview if already open (does not close back to the book). */
   const activateVaultReview = useCallback(() => {
@@ -1464,6 +1544,7 @@ export function FullscreenBookOverlayView({
   }, [vaultReviewOpen, openVaultReview])
   useEffect(() => {
     setVaultReviewOpen(false)
+    setExtraPracticeOpen(false)
   }, [open, studentId, selectedBookId, selectedUnit?.id])
   const [vaultPictureTarget, setVaultPictureTarget] = useState<{ cardId: string; word: string } | null>(null)
   const { keepViewOnReopen: keepVaultViewOnReopen, setCardPicture: setVaultCardPicture } = lessonVault
@@ -1550,6 +1631,17 @@ export function FullscreenBookOverlayView({
     if (!onSpreadChange || !open || !hasResolvedUnit) return
     onSpreadChange({ leftPdfPage: pageNumber, rightPdfPage: spreadReportRightPage })
   }, [onSpreadChange, open, hasResolvedUnit, pageNumber, spreadReportRightPage])
+
+  useEffect(() => {
+    if (!onReadingPlaceChange) return
+    const bookId = selectedBookId?.trim()
+    const unitId = selectedUnit?.id?.trim()
+    if (!open || !hasResolvedUnit || !bookId || !unitId || !(pageNumber >= 1)) {
+      onReadingPlaceChange(null)
+      return
+    }
+    onReadingPlaceChange({ bookId, unitId, pdfPage: Math.floor(pageNumber) })
+  }, [onReadingPlaceChange, open, hasResolvedUnit, selectedBookId, selectedUnit?.id, pageNumber])
 
   useEffect(() => {
     if (!hideFocusPresentationChrome) return
@@ -1673,7 +1765,6 @@ export function FullscreenBookOverlayView({
       />
       {deskRail}
       <TranslateToolPanel
-        studentId={studentId}
         open={classToolDrawerOpen && classToolId === 'translate'}
         onClose={() => setClassToolId(null)}
         onPlaceText={
@@ -1692,6 +1783,7 @@ export function FullscreenBookOverlayView({
               }
             : undefined
         }
+        onSaveToVault={hasResolvedUnit ? lessonVault.saveFromTranslate : undefined}
       />
       <LessonVaultMotionLayer />
       <LessonVaultPanel
@@ -1713,7 +1805,10 @@ export function FullscreenBookOverlayView({
         onShowPageLesson={lessonVault.showPageLesson}
         onOpenReview={openVaultReview}
         onPictureFile={(card, file) => lessonVault.setCardPictureFromFile(card.id, file)}
+        onDeleteCard={lessonVault.deleteCard}
         findingIds={lessonVault.findingPictureIds}
+        focusCardId={vaultFocusCardId}
+        onFocusCardConsumed={() => setVaultFocusCardId(null)}
       />
       <PictureSearchToolPanel
         open={classToolDrawerOpen && classToolId === 'pictures'}
@@ -1967,33 +2062,36 @@ export function FullscreenBookOverlayView({
         ) : null}
 
         <div className="absolute inset-0 overscroll-none">
+          {extraPracticeOpen ? (
+            <ExtraPracticeStage
+              studentId={studentId}
+              bookId={selectedBookId}
+              unitId={selectedUnit?.id ?? null}
+              lessonId={lessonVault.pageLesson?.id ?? null}
+              unitTitle={selectedUnit?.title ?? null}
+              lessonTitle={lessonVault.pageLesson?.title ?? null}
+              unitLessons={selectedUnit?.lessons ?? []}
+              isPrepMode={Boolean(isPrepMode)}
+              sheets={practiceSheets.sheets}
+              hydrated={practiceSheets.hydrated}
+              onSaveSheet={practiceSheets.saveSheet}
+              onDeleteSheet={practiceSheets.removeSheet}
+              getResult={practiceSheets.getResult}
+              onSaveResult={practiceSheets.saveResult}
+              onMarkItem={practiceSheets.markItem}
+              onClearResult={practiceSheets.clearResult}
+              onClose={closeExtraPractice}
+            />
+          ) : null}
           {vaultReviewOpen ? (
             <LessonVaultReviewStage
               lessonId={vaultReviewLesson?.id ?? null}
               lessonTitle={vaultReviewLesson?.title ?? null}
-              section={vaultReviewSection}
-              onSectionChange={setVaultReviewSection}
               cards={vaultReviewCards}
               lessonAllCards={vaultReviewAllCards}
               storyScopes={vaultReviewStoryScopes}
               selectedPartId={vaultReviewPartIdEffective}
               onStoryChange={setVaultReviewPartId}
-              grammarItems={vaultReviewGrammarItems}
-              grammarRule={lessonGrammar.lessonRule(vaultReviewLessonId)}
-              grammarHints={vaultReviewGrammarHints}
-              onSetGrammarRule={(text) => lessonGrammar.setRule(vaultReviewLessonId, text)}
-              onUpdateGrammarItem={lessonGrammar.updateItem}
-              onDeleteGrammarItem={lessonGrammar.deleteItem}
-              onGenerateGrammar={() =>
-                void lessonGrammar.generateFromPages({
-                  lessonId: vaultReviewLessonId,
-                  pdfPages: showSpreadRightPage && spreadRightPage != null ? [pageNumber, spreadRightPage] : [pageNumber],
-                  grammarNotes: vaultReviewGrammarHints,
-                })
-              }
-              generatingGrammar={
-                lessonGrammar.generatingLessonId != null && lessonGrammar.generatingLessonId === vaultReviewLessonId
-              }
               hasPreviousLesson={vaultReviewIndex > 0}
               hasNextLesson={vaultReviewIndex >= 0 && vaultReviewIndex < lessonVault.lessons.length - 1}
               onPreviousLesson={() => {
@@ -2150,6 +2248,8 @@ export function FullscreenBookOverlayView({
             textVisualStyle={textVisualStyle}
             textAlign={textAlign}
             textFillColor={textFillColor}
+            onAdoptTextCreationPrefsFromStyle={adoptTextCreationPrefsFromStyle}
+            onAdoptTextCreationPrefsFromSelectedText={adoptTextCreationPrefsFromSelectedText}
             stickyFontSizeNorm={stickyFontSizeNorm}
             annotationTargetPage={annotationTargetPage}
             setAnnotationTargetPage={setAnnotationTargetPage}
@@ -2247,8 +2347,12 @@ export function FullscreenBookOverlayView({
             }}
             interactiveVocabWords={interactiveVocabPack?.words ?? []}
             interactiveVocabHighlightsEnabled={!!interactiveVocabPack}
-            onInteractiveVocabHit={openInteractiveVocabWord}
+            onInteractiveVocabHit={handleInteractiveVocabHit}
             interactiveVocabTapSpots={interactiveVocabTapSpots}
+            interactiveVocabCallout={interactiveVocabCallout}
+            onInteractiveVocabCalloutDismiss={dismissInteractiveVocabCallout}
+            onInteractiveVocabCalloutSpeak={speakInteractiveVocabCallout}
+            onInteractiveVocabCalloutOpenCard={openInteractiveVocabCalloutCard}
             exerciseBoxDrawActive={bookExercises.boxDrawActive}
             exerciseTasks={bookExercises.tasks}
             selectedExerciseTaskId={bookExercises.selectedTaskId}
@@ -2311,7 +2415,6 @@ export function FullscreenBookOverlayView({
             onWhiteboardOverlayCaps={onWhiteboardOverlayCaps}
             onBookTextSpreadCapabilityChange={onBookTextSpreadCapabilityChange}
             onSaveTextToVault={lessonVault.saveFromPage}
-            onSaveTextToGrammar={lessonGrammar.saveFromPage}
             vaultCutWord={vaultCutTarget?.word ?? null}
             onVaultCutCancel={() => setVaultCutTarget(null)}
             onVaultCutConfirm={confirmVaultCardCut}
@@ -2370,25 +2473,38 @@ export function FullscreenBookOverlayView({
               ignorePointer={focusZoomDrawActive}
               onSelectBook={(bookId, unitId) => {
                 setVaultReviewOpen(false)
+                setExtraPracticeOpen(false)
                 handleSelectSourceBook(bookId, unitId)
               }}
               onToggleNotebook={() => {
                 setVaultReviewOpen(false)
+                setExtraPracticeOpen(false)
                 handleToggleNotebookSource()
               }}
+              onOpenOpening={
+                !isPrepMode && onOpenOpening
+                  ? () => {
+                      setVaultReviewOpen(false)
+                      setExtraPracticeOpen(false)
+                      onOpenOpening()
+                    }
+                  : null
+              }
               review={
                 studentId.trim()
                   ? {
-                      count: vaultReviewOpen
-                        ? vaultReviewSection === 'grammar'
-                          ? vaultReviewGrammarItems.length
-                          : vaultReviewCards.length
-                        : reviewEntrySection === 'grammar'
-                          ? reviewEntryGrammarCount
-                          : reviewEntryWordCount,
-                      noun: (vaultReviewOpen ? vaultReviewSection : reviewEntrySection) === 'grammar' ? 'sentences' : 'words',
+                      count: vaultReviewOpen ? vaultReviewCards.length : reviewEntryWordCount,
+                      noun: 'words',
                       active: vaultReviewOpen,
                       onSelect: activateVaultReview,
+                    }
+                  : null
+              }
+              extraPractice={
+                studentId.trim()
+                  ? {
+                      active: extraPracticeOpen,
+                      onSelect: activateExtraPractice,
                     }
                   : null
               }

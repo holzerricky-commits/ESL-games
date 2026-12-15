@@ -133,10 +133,16 @@ Manual **Start early** and **End now** always remain.
 |--------|------|
 | **completed** | You ended (or auto-end after a real live session past grace) |
 | **missed** | Slot’s end + grace passed and the class was never meaningfully taught — see catch-up rules in the phased plan |
-| **cancelled** | Explicit cancel / won’t happen |
+| **cancelled** | Explicit cancel / won’t happen (live teaching chrome, clear-week / reset helpers) |
 | **planned / prepared** | Still ahead (or moved to a future time) |
 
 **After Missed:** actions = **Reschedule** (same Move sheet → future time, status back to planned) or **Mark taught anyway** (→ completed, optional note). Leave as Missed if neither.
+
+### Schedule click: Erase ≠ Cancel
+
+On the schedule event dialog, **Erase this class** permanently deletes the session row (past or future, any status). It does **not** leave a `cancelled` ghost on the calendar. For weekly-linked classes, a slot exception still skips that date so the generator does not recreate it.
+
+Soft **Cancel** remains the live “won’t teach” path (and bulk week / calendar reset helpers) for now — status → `cancelled`, no end bookmark.
 
 ---
 

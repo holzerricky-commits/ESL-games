@@ -1,10 +1,20 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
+import {
+  Ban,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  Gift,
+  MoreHorizontal,
+  Pencil,
+  Play,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   Dialog,
   DialogContent,
@@ -17,7 +27,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -25,31 +34,44 @@ import {
   formatSessionDateTime,
   type SlotFormValues,
 } from '@/components/schedule/slot-form-fields'
-import { MoveClassDialog } from '@/components/schedule/move-class-dialog'
 import {
-  dateInWeekForDayOfWeek,
-  getWeekDays,
-  getWeekStart,
-  isSessionToday,
-} from '@/lib/schedule/week-view-layout'
+  ClassChargeControls,
+  classChargeCentsFromControls,
+  classChargeModeFromCents,
+  discountTextFromCents,
+  type ClassChargeMode,
+} from '@/components/schedule/class-charge-controls'
+import { MoveClassDialog } from '@/components/schedule/move-class-dialog'
+import { OutsideTeachingAvailabilityDialog } from '@/components/schedule/outside-teaching-availability-dialog'
+import { dateInWeekForDayOfWeek, isSessionToday } from '@/lib/schedule/week-view-layout'
 import { normalizeClassDurationMinutes } from '@/lib/schedule/class-duration'
-import { canOpenClassPrep } from '@/lib/students/class-schedule-lifecycle'
 import { canMoveClassSessionStatus } from '@/lib/schedule/move-class-targets'
 import type { PendingRecurringScheduleChange } from '@/lib/schedule/recurring-change-types'
-import { ensureStudentRecordsHydrated } from '@/lib/local-data/student-records-client'
 import {
-  buildPrepareLessonMapHref,
+  isTeachingAvailabilityOverrideError,
+  type TeachingAvailabilityBlockReason,
+} from '@/lib/schedule/teaching-availability'
+import { ensureStudentRecordsHydrated } from '@/lib/local-data/student-records-client'
+import { resolveStudentPaymentAgreement } from '@/lib/students/payment-agreement'
+import { getStudents } from '@/lib/storage'
+import { coveredClassIdsFromInvoices, resolveStudentPaymentInvoices } from '@/lib/students/payment-invoice'
+import {
   cancelClassOccurrence,
-  clearStudentClassesInDateRange,
+  eraseClassOccurrence,
   getWeeklySlotAssignments,
+  isCompletedClassScheduledInFuture,
   markMissedClassTaughtAnyway,
-  removeStudentFromCalendar,
+  moveClassOccurrence,
   removeWeeklySlotAssignment,
+  reopenFutureCompletedClassSession,
+  setStudentClassCharge,
   startStudentClassSession,
-  updateOneOffClassSession,
+  transitionStudentClassStatus,
   type TodaysClassSessionRow,
 } from '@/lib/students/selectors'
-import type { TeacherWeeklyScheduleConfig } from '@/lib/types'
+import { DEFAULT_STUDENT_TIME_ZONE } from '@/lib/schedule/zoned-time'
+import type { StudentClassStatus, TeacherWeeklyScheduleConfig } from '@/lib/types'
+import { teacherFocusRingClass } from '@/components/teacher-chrome'
 import {
   scheduleDialogContentClass,
   scheduleDialogDescriptionClass,
@@ -61,17 +83,24 @@ import {
   scheduleQuietBtnClass,
 } from '@/components/schedule/schedule-sheet-chrome'
 
+const CORRECTION_STATUSES: ReadonlyArray<{
+  value: StudentClassStatus
+  label: string
+  swatch: string
+}> = [
+  { value: 'completed', label: 'Completed', swatch: 'bg-[var(--status-ok)]' },
+  { value: 'missed', label: 'No show', swatch: 'bg-[var(--ink)]' },
+  { value: 'cancelled', label: 'Cancelled', swatch: 'bg-[var(--status-bad)]' },
+]
+
 interface EventDetailDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   eventRow: TodaysClassSessionRow | null
   config: TeacherWeeklyScheduleConfig
-  students: Array<{ id: string; name: string }>
+  students: Array<{ id: string; name: string; timeZone?: string }>
   onChanged: () => void
   onPendingRecurringChange: (change: PendingRecurringScheduleChange) => void
-  /** Visible week bounds when in week view; month falls back to the class’s week. */
-  weekStart?: Date | null
-  weekEnd?: Date | null
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -80,8 +109,23 @@ const STATUS_LABELS: Record<string, string> = {
   in_progress: 'Live',
   completed: 'Completed',
   cancelled: 'Cancelled',
-  missed: 'Missed',
+  missed: 'No show',
 }
+
+const STATUS_CHIP_CLASS: Record<string, string> = {
+  planned: 'bg-[var(--status-info)] text-white border-transparent',
+  prepared: 'bg-[var(--status-info)] text-white border-transparent',
+  in_progress: 'bg-[var(--status-live)] text-white border-transparent',
+  completed: 'bg-[var(--status-ok)] text-white border-transparent',
+  cancelled: 'bg-[var(--status-bad)] text-white border-transparent',
+  missed: 'bg-[var(--ink)] text-white border-transparent',
+}
+
+const actionChipClass = cn(
+  scheduleQuietBtnClass,
+  teacherFocusRingClass,
+  'inline-flex h-9 items-center gap-1.5 px-3',
+)
 
 export function EventDetailDialog({
   open,
@@ -91,8 +135,6 @@ export function EventDetailDialog({
   students,
   onChanged,
   onPendingRecurringChange,
-  weekStart = null,
-  weekEnd = null,
 }: EventDetailDialogProps) {
   const router = useRouter()
   const [mode, setMode] = useState<'view' | 'edit'>('view')
@@ -104,12 +146,18 @@ export function EventDetailDialog({
   })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [overridePrompt, setOverridePrompt] = useState<{
+    message: string
+    blockReason?: TeachingAvailabilityBlockReason
+  } | null>(null)
   const [moveOpen, setMoveOpen] = useState(false)
   const [moveTarget, setMoveTarget] = useState<{
     studentId: string
     studentName: string
     session: TodaysClassSessionRow['session']
   } | null>(null)
+  const [chargeMode, setChargeMode] = useState<ClassChargeMode>('full')
+  const [discountText, setDiscountText] = useState('')
 
   const slot = useMemo(() => {
     if (!eventRow?.session.sourceSlotId) return null
@@ -118,26 +166,38 @@ export function EventDetailDialog({
 
   const isOneOff = Boolean(eventRow && !eventRow.session.sourceSlotId?.trim())
 
+  const studentBilling = useMemo(() => {
+    if (!eventRow) return { rateUsdCents: null as number | null, covered: false }
+    const student = getStudents().find((row) => row.id === eventRow.studentId)
+    if (!student) return { rateUsdCents: null, covered: false }
+    const covered = coveredClassIdsFromInvoices(
+      resolveStudentPaymentInvoices(student.paymentInvoices),
+    ).has(eventRow.session.id)
+    return {
+      rateUsdCents: resolveStudentPaymentAgreement(student.paymentAgreement).rateUsdCents,
+      covered,
+    }
+  }, [eventRow, open])
+
   useEffect(() => {
     if (!open || !eventRow) return
     setMode('view')
     setError(null)
     setMoveOpen(false)
     setMoveTarget(null)
+    setChargeMode(classChargeModeFromCents(eventRow.session.chargeUsdCents))
+    setDiscountText(discountTextFromCents(eventRow.session.chargeUsdCents))
+    // Form values are always device-local; slot storage is student-anchored.
     const sessionDate = new Date(eventRow.session.scheduledFor)
-    if (slot) {
-      setValues({
-        dayOfWeek: slot.dayOfWeek,
-        startMinute: slot.startMinute,
-        durationMinutes: slot.durationMinutes,
-        studentId: slot.studentId,
-      })
-    } else if (Number.isFinite(sessionDate.getTime())) {
+    if (Number.isFinite(sessionDate.getTime())) {
       setValues({
         dayOfWeek: sessionDate.getDay(),
         startMinute: sessionDate.getHours() * 60 + sessionDate.getMinutes(),
-        durationMinutes: normalizeClassDurationMinutes(eventRow.session.durationMin, 30),
-        studentId: eventRow.studentId,
+        durationMinutes: normalizeClassDurationMinutes(
+          slot?.durationMinutes ?? eventRow.session.durationMin,
+          30,
+        ),
+        studentId: slot?.studentId ?? eventRow.studentId,
       })
     }
   }, [open, eventRow, slot])
@@ -148,37 +208,88 @@ export function EventDetailDialog({
     return Number.isFinite(d.getTime()) ? d : null
   }, [eventRow])
 
-  const resolvedWeekRange = useMemo(() => {
-    if (weekStart && weekEnd) {
-      return { start: weekStart, end: weekEnd }
-    }
-    if (!eventRow) return null
-    const when = new Date(eventRow.session.scheduledFor)
-    if (!Number.isFinite(when.getTime())) return null
-    const start = getWeekStart(when)
-    const days = getWeekDays(start)
-    return { start, end: days[6] ?? start }
-  }, [weekStart, weekEnd, eventRow])
-
   if (!eventRow) return null
 
   const { studentId, studentName, session } = eventRow
   const isMissed = session.status === 'missed'
+  const isClosed =
+    session.status === 'completed' || session.status === 'cancelled'
+  const canReopenFutureCompleted = isCompletedClassScheduledInFuture(session)
   const canStart =
     isSessionToday(session.scheduledFor) &&
-    session.status !== 'completed' &&
-    session.status !== 'cancelled' &&
+    !isClosed &&
     session.status !== 'missed'
   const isLive = session.status === 'in_progress'
+  const sessionEndMs = (() => {
+    const start = new Date(session.scheduledFor).getTime()
+    if (!Number.isFinite(start)) return null
+    return start + Math.max(0, session.durationMin) * 60_000
+  })()
+  const isPast = sessionEndMs != null && sessionEndMs < Date.now()
+  const canCorrectStatus =
+    !isLive && (isPast || isClosed || isMissed)
   const canMove = canMoveClassSessionStatus(session.status)
-  const canEditOneOff =
-    isOneOff &&
-    session.status !== 'completed' &&
-    session.status !== 'cancelled' &&
-    session.status !== 'in_progress' &&
-    session.status !== 'missed'
+  // Day / time / duration — not while live; past completed stays history.
+  const canEditClass =
+    !isLive &&
+    (Boolean(slot) || isOneOff) &&
+    (session.status !== 'completed' || canReopenFutureCompleted)
   const canCancel =
-    session.status !== 'completed' && session.status !== 'cancelled'
+    session.status === 'planned' ||
+    session.status === 'prepared' ||
+    session.status === 'in_progress' ||
+    session.status === 'missed'
+  const moveLabel = isMissed ? 'Reschedule' : isLive ? 'Move instead' : 'Move'
+  const showPrimary = canStart || isMissed || canReopenFutureCompleted
+  const chargeLocked = studentBilling.covered || session.status === 'cancelled'
+  const currentChargeMode = classChargeModeFromCents(session.chargeUsdCents)
+  const chargeDirty =
+    !chargeLocked &&
+    (chargeMode !== currentChargeMode ||
+      (chargeMode === 'discount' &&
+        discountTextFromCents(session.chargeUsdCents) !== discountText.trim().replace(/^\$/, '')))
+
+  function handleSaveCharge() {
+    if (chargeLocked || busy) return
+    const parsed = classChargeCentsFromControls(chargeMode, discountText)
+    if (!parsed.ok) {
+      setError(parsed.error)
+      toast.error(parsed.error)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    const result = setStudentClassCharge(studentId, session.id, parsed.chargeUsdCents)
+    setBusy(false)
+    if (!result.ok) {
+      setError(result.error)
+      toast.error(result.error)
+      return
+    }
+    toast.success(
+      parsed.chargeUsdCents === 0
+        ? 'Marked as free'
+        : parsed.chargeUsdCents === null
+          ? 'Back to full price'
+          : 'Discount saved',
+    )
+    onChanged()
+  }
+
+  function handleReopenFutureCompleted() {
+    if (!canReopenFutureCompleted || busy) return
+    setBusy(true)
+    setError(null)
+    const result = reopenFutureCompletedClassSession(studentId, session.id)
+    setBusy(false)
+    if (!result.ok) {
+      setError(result.error)
+      toast.error(result.error)
+      return
+    }
+    toast.success('Class is upcoming again')
+    onChanged()
+  }
 
   async function handleMarkTaught() {
     setBusy(true)
@@ -220,19 +331,39 @@ export function EventDetailDialog({
     }
   }
 
-  function handleSaveEdit() {
+  function handleSaveEdit(allowOutsideTeachingAvailability = false) {
+    if (!canEditClass) return
+
+    if (canReopenFutureCompleted) {
+      const reopened = reopenFutureCompletedClassSession(studentId, session.id)
+      if (!reopened.ok) {
+        setError(reopened.error)
+        toast.error(reopened.error)
+        return
+      }
+    }
+
     if (slot) {
+      const sessionDate = new Date(session.scheduledFor)
+      const currentDay = Number.isFinite(sessionDate.getTime()) ? sessionDate.getDay() : slot.dayOfWeek
+      const currentStart = Number.isFinite(sessionDate.getTime())
+        ? sessionDate.getHours() * 60 + sessionDate.getMinutes()
+        : slot.startMinute
+      const currentDuration = normalizeClassDurationMinutes(session.durationMin, slot.durationMinutes)
       const unchanged =
-        values.dayOfWeek === slot.dayOfWeek &&
-        values.startMinute === slot.startMinute &&
-        values.durationMinutes === slot.durationMinutes &&
-        values.studentId === slot.studentId
+        values.dayOfWeek === currentDay &&
+        values.startMinute === currentStart &&
+        values.durationMinutes === currentDuration &&
+        values.studentId === (slot.studentId ?? studentId)
       if (unchanged) {
+        if (canReopenFutureCompleted) {
+          toast.success('Class is upcoming again')
+          onChanged()
+        }
         setMode('view')
         return
       }
 
-      const sessionDate = new Date(session.scheduledFor)
       const targetDate = Number.isFinite(sessionDate.getTime())
         ? dateInWeekForDayOfWeek(sessionDate, values.dayOfWeek)
         : new Date()
@@ -257,28 +388,62 @@ export function EventDetailDialog({
     setBusy(true)
     setError(null)
     const targetDate = dateInWeekForDayOfWeek(sessionAnchorDate, values.dayOfWeek)
-    const result = updateOneOffClassSession(
+    const result = moveClassOccurrence(
       studentId,
       session.id,
       targetDate,
       values.startMinute,
       values.durationMinutes,
+      { allowOutsideTeachingAvailability },
     )
     setBusy(false)
     if (!result.ok) {
+      if (!allowOutsideTeachingAvailability && isTeachingAvailabilityOverrideError(result)) {
+        setOverridePrompt({ message: result.error, blockReason: result.blockReason })
+        return
+      }
       setError(result.error)
       return
     }
+    setOverridePrompt(null)
     toast.success('Class updated')
     onChanged()
     setMode('view')
+  }
+
+  async function handleCancelClass() {
+    if (!canCancel || busy) return
+    const ok = window.confirm(
+      `Cancel this class for ${studentName}? It won’t happen. Prep and board stay; this slot won’t count as taught.`,
+    )
+    if (!ok) return
+    setBusy(true)
+    setError(null)
+    try {
+      await ensureStudentRecordsHydrated()
+      const result = cancelClassOccurrence(studentId, session.id)
+      if (!result.ok) {
+        setError(result.error)
+        toast.error(result.error)
+        return
+      }
+      toast.success('Class cancelled')
+      onChanged()
+      onOpenChange(false)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not cancel class.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function handleRemoveWeeklyTime() {
     if (!slot) return
     if (
       !window.confirm(
-        `Remove this weekly time for ${studentName}? Future classes from this slot will be cancelled.`,
+        `Remove this weekly time for ${studentName}? Upcoming classes from this slot will be removed from the calendar.`,
       )
     ) {
       return
@@ -295,85 +460,39 @@ export function EventDetailDialog({
     onOpenChange(false)
   }
 
-  function handleCancelClass() {
-    if (!window.confirm(`Cancel this class for ${studentName}? It will leave the calendar.`)) return
-    setBusy(true)
-    const result = cancelClassOccurrence(studentId, session.id)
-    setBusy(false)
-    if (!result.ok) {
-      setError(result.error)
-      return
-    }
-    toast.success('Class cancelled')
-    onChanged()
-    onOpenChange(false)
-  }
-
-  function handleClearStudentWeek() {
-    if (!resolvedWeekRange) {
-      setError('Could not determine the week for this class.')
-      return
-    }
+  function handleDeleteClass() {
     if (
       !window.confirm(
-        `Cancel ${studentName}’s planned classes this week? Their weekly time stays; other students are not changed.`,
+        `Delete this class for ${studentName}? It will be removed permanently.`,
       )
     ) {
       return
     }
     setBusy(true)
-    const result = clearStudentClassesInDateRange(
-      studentId,
-      resolvedWeekRange.start,
-      resolvedWeekRange.end,
-    )
+    const result = eraseClassOccurrence(studentId, session.id)
+    setBusy(false)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    toast.success('Class deleted')
+    onChanged()
+    onOpenChange(false)
+  }
+
+  function handleCorrectStatus(nextStatus: StudentClassStatus) {
+    if (nextStatus === session.status) return
+    setBusy(true)
+    setError(null)
+    const result = transitionStudentClassStatus(studentId, session.id, nextStatus)
     setBusy(false)
     if (!result.ok) {
       setError(result.error)
       toast.error(result.error)
       return
     }
-    if (result.cancelledCount === 0) {
-      toast.message(`No planned classes for ${studentName} in this week.`)
-    } else {
-      toast.success(
-        result.cancelledCount === 1
-          ? `Cancelled 1 class for ${studentName} this week`
-          : `Cancelled ${result.cancelledCount} classes for ${studentName} this week`,
-      )
-    }
+    toast.success(`Marked as ${STATUS_LABELS[nextStatus] ?? nextStatus}`)
     onChanged()
-    onOpenChange(false)
-  }
-
-  function handleRemoveStudentFromCalendar() {
-    if (
-      !window.confirm(
-        `Remove ${studentName} from the whole calendar? This deletes their weekly times and cancels upcoming/live classes. Completed history stays. Other students are not changed.`,
-      )
-    ) {
-      return
-    }
-    if (
-      !window.confirm(
-        `Really remove ${studentName} from the schedule? You can book them again later.`,
-      )
-    ) {
-      return
-    }
-    setBusy(true)
-    const result = removeStudentFromCalendar(studentId)
-    setBusy(false)
-    if (!result.ok) {
-      setError(result.error)
-      toast.error(result.error)
-      return
-    }
-    toast.success(
-      `Removed ${studentName} from the calendar · ${result.removedSlots} weekly time${result.removedSlots === 1 ? '' : 's'}, ${result.cancelledSessions} class${result.cancelledSessions === 1 ? '' : 'es'} cancelled`,
-    )
-    onChanged()
-    onOpenChange(false)
   }
 
   return (
@@ -381,68 +500,185 @@ export function EventDetailDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           overlayClassName={scheduleDialogOverlayClass}
-          className={scheduleDialogContentClass}
+          className={cn(scheduleDialogContentClass, 'gap-3 p-4 sm:max-w-sm')}
         >
-          <DialogHeader>
-            <DialogTitle className={scheduleDialogTitleClass}>{studentName}</DialogTitle>
-            <DialogDescription className={scheduleDialogDescriptionClass}>
-              {formatSessionDateTime(session.scheduledFor)} · {session.durationMin} min
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-wrap gap-1.5">
-            <span className="inline-flex rounded-full bg-[var(--surface-3)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-foreground">
-              {STATUS_LABELS[session.status] ?? session.status}
-            </span>
-            {slot ? (
-              <span className="inline-flex rounded-full bg-[var(--surface-3)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
-                Repeats weekly
-              </span>
-            ) : isOneOff ? (
-              <span className="inline-flex rounded-full bg-[var(--surface-3)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
-                One-time class
-              </span>
-            ) : null}
-          </div>
-
-          {mode === 'edit' && (slot || isOneOff) ? (
-            <SlotFormFields
-              values={values}
-              onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
-              students={students}
-              config={config}
-              hideStudentField={isOneOff}
-              showRecurringHint={Boolean(slot)}
-              anchorDate={isOneOff ? sessionAnchorDate : null}
-            />
-          ) : null}
-
-          {error ? <p className="text-[13px] text-[var(--brand-red)]">{error}</p> : null}
-
-          <DialogFooter className="flex-col gap-2 sm:items-stretch">
-            {mode === 'view' ? (
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                {canStart ? (
-                  <Button type="button" className={schedulePrimaryBtnClass} onClick={handleStart} disabled={busy}>
-                    Enter
-                  </Button>
-                ) : null}
-                {isMissed ? (
-                  <Button
+          {mode === 'view' ? (
+            <>
+              <DialogHeader className="space-y-1 pr-10 text-left">
+                <DialogTitle className={scheduleDialogTitleClass}>{studentName}</DialogTitle>
+                {canEditClass ? (
+                  <button
                     type="button"
-                    variant="secondary"
-                    className={scheduleQuietBtnClass}
-                    onClick={() => void handleMarkTaught()}
+                    className={cn(
+                      scheduleDialogDescriptionClass,
+                      teacherFocusRingClass,
+                      'rounded-md text-left underline-offset-2 hover:underline',
+                    )}
+                    onClick={() => setMode('edit')}
                     disabled={busy}
                   >
-                    Mark taught
+                    {formatSessionDateTime(
+                      session.scheduledFor,
+                      eventRow.studentTimeZone ?? DEFAULT_STUDENT_TIME_ZONE,
+                    )}{' '}
+                    · {session.durationMin} min
+                    <span className="ml-1 text-[11px] font-medium text-[var(--brand-blue)]">Edit</span>
+                  </button>
+                ) : (
+                  <DialogDescription className={scheduleDialogDescriptionClass}>
+                    {formatSessionDateTime(
+                      session.scheduledFor,
+                      eventRow.studentTimeZone ?? DEFAULT_STUDENT_TIME_ZONE,
+                    )}{' '}
+                    · {session.durationMin} min
+                  </DialogDescription>
+                )}
+              </DialogHeader>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canCorrectStatus ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] font-semibold tracking-tight',
+                          teacherFocusRingClass,
+                          STATUS_CHIP_CLASS[session.status] ??
+                            'border-[var(--line)] bg-[var(--paper)] text-foreground',
+                        )}
+                        aria-label={`Status: ${STATUS_LABELS[session.status] ?? session.status}. Change status`}
+                      >
+                        {STATUS_LABELS[session.status] ?? session.status}
+                        <ChevronDown className="h-3.5 w-3.5 opacity-80" strokeWidth={2} aria-hidden />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className={cn('min-w-[11rem]', scheduleMenuContentClass)}>
+                      {CORRECTION_STATUSES.map((row) => {
+                        const selected = session.status === row.value
+                        return (
+                          <DropdownMenuItem
+                            key={row.value}
+                            disabled={busy || selected}
+                            onSelect={() => {
+                              handleCorrectStatus(row.value)
+                            }}
+                          >
+                            <span className={cn('mr-2 h-2.5 w-2.5 shrink-0 rounded-sm', row.swatch)} aria-hidden />
+                            <span className="flex-1">{row.label}</span>
+                            {selected ? <Check className="h-3.5 w-3.5 opacity-70" aria-hidden /> : null}
+                          </DropdownMenuItem>
+                        )
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <span
+                    className={cn(
+                      'inline-flex rounded-md border px-2.5 py-1 text-[12px] font-semibold tracking-tight',
+                      STATUS_CHIP_CLASS[session.status] ??
+                        'border-[var(--line)] bg-[var(--paper)] text-foreground',
+                    )}
+                  >
+                    {STATUS_LABELS[session.status] ?? session.status}
+                  </span>
+                )}
+                {slot ? (
+                  <span className="inline-flex rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
+                    Repeats weekly
+                  </span>
+                ) : isOneOff ? (
+                  <span className="inline-flex rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
+                    One-time class
+                  </span>
+                ) : null}
+                {session.demo ? (
+                  <span className="inline-flex rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
+                    Demo
+                  </span>
+                ) : null}
+                {session.chargeUsdCents === 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[12px] font-medium tracking-tight text-muted-foreground">
+                    <Gift className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    Gift
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3 py-2.5">
+                <ClassChargeControls
+                  mode={chargeMode}
+                  onModeChange={setChargeMode}
+                  discountText={discountText}
+                  onDiscountTextChange={setDiscountText}
+                  rateUsdCents={studentBilling.rateUsdCents}
+                  disabled={chargeLocked}
+                  disabledReason={
+                    studentBilling.covered
+                      ? 'Already on an invoice.'
+                      : session.status === 'cancelled'
+                        ? 'Cancelled classes are not billed.'
+                        : null
+                  }
+                />
+                {chargeDirty ? (
+                  <Button
+                    type="button"
+                    className={cn(schedulePrimaryBtnClass, 'w-full')}
+                    onClick={handleSaveCharge}
+                    disabled={busy}
+                  >
+                    Save price
                   </Button>
                 ) : null}
+              </div>
+
+              {error ? <p className="text-[13px] text-[var(--brand-red)]">{error}</p> : null}
+
+              {showPrimary ? (
+                <div>
+                  {canStart ? (
+                    <Button
+                      type="button"
+                      className={cn(schedulePrimaryBtnClass, 'w-full gap-1.5')}
+                      onClick={handleStart}
+                      disabled={busy}
+                    >
+                      <Play className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                      Enter
+                    </Button>
+                  ) : null}
+                  {isMissed ? (
+                    <Button
+                      type="button"
+                      className={cn(schedulePrimaryBtnClass, 'w-full gap-1.5')}
+                      onClick={() => void handleMarkTaught()}
+                      disabled={busy}
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                      Mark taught
+                    </Button>
+                  ) : null}
+                  {canReopenFutureCompleted ? (
+                    <Button
+                      type="button"
+                      className={cn(schedulePrimaryBtnClass, 'w-full gap-1.5')}
+                      onClick={handleReopenFutureCompleted}
+                      disabled={busy}
+                    >
+                      Reopen as upcoming
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2">
                 {canMove ? (
                   <Button
                     type="button"
                     variant="secondary"
-                    className={scheduleQuietBtnClass}
+                    className={actionChipClass}
                     disabled={busy}
                     onClick={() => {
                       setMoveTarget({ studentId, studentName, session })
@@ -450,87 +686,110 @@ export function EventDetailDialog({
                       onOpenChange(false)
                     }}
                   >
-                    {isMissed ? 'Reschedule' : isLive ? 'Move instead' : 'Move'}
+                    <CalendarClock className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    {moveLabel}
                   </Button>
                 ) : null}
-                <Button type="button" variant="secondary" className={scheduleQuietBtnClass} asChild>
-                  <Link
-                    href={
-                      canOpenClassPrep(session)
-                        ? buildPrepareLessonMapHref(studentId, session.id)
-                        : `/students/${studentId}?tab=classes`
-                    }
-                  >
-                    Prep
-                  </Link>
-                </Button>
-                {slot || canEditOneOff ? (
+                {canEditClass ? (
                   <Button
                     type="button"
                     variant="secondary"
-                    className={scheduleQuietBtnClass}
+                    className={actionChipClass}
                     onClick={() => setMode('edit')}
                     disabled={busy}
                   >
-                    Edit time
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    Edit
+                  </Button>
+                ) : null}
+                {canCancel ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className={cn(actionChipClass, 'text-[var(--brand-red)]')}
+                    disabled={busy}
+                    onClick={() => void handleCancelClass()}
+                  >
+                    <Ban className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    Cancel
                   </Button>
                 ) : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="secondary" className={scheduleQuietBtnClass} disabled={busy}>
-                      Remove…
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className={`min-w-[14rem] ${scheduleMenuContentClass}`}>
-                    {canCancel ? (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          handleCancelClass()
-                        }}
-                      >
-                        This class only
-                      </DropdownMenuItem>
-                    ) : null}
-                    <DropdownMenuItem
-                      disabled={!resolvedWeekRange}
-                      onSelect={() => {
-                        handleClearStudentWeek()
-                      }}
+                    <button
+                      type="button"
+                      className={cn('chrome-icon-btn ml-auto h-8 w-8', teacherFocusRingClass)}
+                      aria-label="More class options"
+                      disabled={busy}
                     >
-                      {studentName}’s week
-                    </DropdownMenuItem>
+                      <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className={scheduleMenuContentClass}>
                     {slot ? (
                       <DropdownMenuItem
                         onSelect={() => {
                           handleRemoveWeeklyTime()
                         }}
                       >
-                        This weekly time
+                        Stop weekly time
                       </DropdownMenuItem>
                     ) : null}
-                    <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      variant="destructive"
+                      className="text-[var(--brand-red)] focus:text-[var(--brand-red)]"
                       onSelect={() => {
-                        handleRemoveStudentFromCalendar()
+                        handleDeleteClass()
                       }}
                     >
-                      All of {studentName}’s schedule
+                      Delete permanently
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-            ) : (
-              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                <Button type="button" variant="ghost" className={scheduleGhostBtnClass} onClick={() => setMode('view')}>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle className={scheduleDialogTitleClass}>Edit class</DialogTitle>
+                <DialogDescription className={scheduleDialogDescriptionClass}>
+                  {studentName} — day, time, and length
+                </DialogDescription>
+              </DialogHeader>
+
+              {canEditClass ? (
+                <SlotFormFields
+                  values={values}
+                  onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
+                  students={students}
+                  config={config}
+                  hideStudentField={isOneOff}
+                  showRecurringHint={Boolean(slot)}
+                  anchorDate={isOneOff ? sessionAnchorDate : null}
+                />
+              ) : null}
+
+              {error ? <p className="text-[13px] text-[var(--brand-red)]">{error}</p> : null}
+
+              <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className={scheduleGhostBtnClass}
+                  onClick={() => setMode('view')}
+                >
                   Back
                 </Button>
-                <Button type="button" className={schedulePrimaryBtnClass} onClick={handleSaveEdit} disabled={busy}>
+                <Button
+                  type="button"
+                  className={schedulePrimaryBtnClass}
+                  onClick={() => handleSaveEdit(false)}
+                  disabled={busy}
+                >
                   {slot ? 'Continue' : 'Save'}
                 </Button>
-              </div>
-            )}
-          </DialogFooter>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -548,6 +807,17 @@ export function EventDetailDialog({
           setMoveTarget(null)
           onChanged()
         }}
+      />
+
+      <OutsideTeachingAvailabilityDialog
+        open={Boolean(overridePrompt)}
+        onOpenChange={(next) => {
+          if (!next) setOverridePrompt(null)
+        }}
+        message={overridePrompt?.message ?? ''}
+        blockReason={overridePrompt?.blockReason}
+        confirmLabel="Save anyway"
+        onConfirm={() => handleSaveEdit(true)}
       />
     </>
   )

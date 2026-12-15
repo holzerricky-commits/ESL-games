@@ -8,6 +8,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Eye, Pencil } from 'lucide-reac
 import { ClassPrepExtrasPanel, formatTargetWordsLine } from '@/components/students/class-prep-extras-panel'
 import { ClassPrepVocabEditor } from '@/components/students/class-prep-vocab-editor'
 import { ReadingCheckPrepareGlanceLink } from '@/components/books/reading-check-prepare-glance-link'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
@@ -72,6 +73,10 @@ import {
 } from '@/lib/students/class-prep-outline'
 import { hasPrepExtras, prepExtrasFromAiSuggestion } from '@/lib/students/class-prep-extras'
 import { formatPrepContextLine } from '@/lib/students/class-prep-signals'
+import {
+  completedClassInvoiceBillingMark,
+  formatInvoiceNumberLabel,
+} from '@/lib/students/payment-invoice'
 
 interface StudentClassesTabProps {
   student: StudentProfileView
@@ -129,6 +134,13 @@ function statusPillClass(status: StudentClassSessionView['status']): string {
   return 'border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground'
 }
 
+function pastStatusLabel(status: StudentClassSessionView['status']): string {
+  if (status === 'completed') return 'Completed'
+  if (status === 'missed') return 'No show'
+  if (status === 'cancelled') return 'Cancelled'
+  return status
+}
+
 export function StudentClassesTab({
   student,
   onUpdated,
@@ -171,7 +183,10 @@ export function StudentClassesTab({
   const upcomingSessions = useMemo(
     () =>
       sessions.filter(
-        (s) => s.status !== 'completed' && s.status !== 'missed',
+        (s) =>
+          s.status !== 'completed' &&
+          s.status !== 'missed' &&
+          s.status !== 'cancelled',
       ),
     [sessions],
   )
@@ -179,7 +194,12 @@ export function StudentClassesTab({
   const pastSessions = useMemo(
     () =>
       [...sessions]
-        .filter((s) => s.status === 'completed' || s.status === 'missed')
+        .filter(
+          (s) =>
+            s.status === 'completed' ||
+            s.status === 'missed' ||
+            s.status === 'cancelled',
+        )
         .sort((a, b) => {
           const ta = new Date(a.classEndedAt ?? a.updatedAt ?? a.scheduledFor).getTime()
           const tb = new Date(b.classEndedAt ?? b.updatedAt ?? b.scheduledFor).getTime()
@@ -1291,16 +1311,29 @@ export function StudentClassesTab({
                 <span className="ml-2 text-sm font-normal text-muted-foreground">({pastSessions.length})</span>
               ) : null}
             </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Newest first — notes, bookmark, word lists</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Newest first — completed, no show, and cancelled
+            </p>
           </div>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
         <CollapsibleContent>
         {pastSessions.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No completed classes yet.</p>
+          <p className="mt-2 text-sm text-muted-foreground">No past classes yet.</p>
         ) : (
           <div className="mt-3 space-y-2">
-            {pastSessions.map((session) => (
+            {pastSessions.map((session) => {
+              const billingMark = completedClassInvoiceBillingMark({
+                onParentInvoices: liveStudent.paymentAgreement.onParentInvoices,
+                status: session.status,
+                classId: session.id,
+                invoices: liveStudent.paymentInvoices.map((row) => ({
+                  number: row.number,
+                  status: row.status,
+                  coveredClassIds: row.coveredClassIds,
+                })),
+              })
+              return (
               <Collapsible key={session.id} className="group/past rounded-lg">
                 <CollapsibleTrigger asChild>
                   <button
@@ -1309,7 +1342,19 @@ export function StudentClassesTab({
                   >
                     <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/past:rotate-180" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-foreground">{session.title}</p>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-foreground">{session.title}</p>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusPillClass(session.status)}`}
+                        >
+                          {pastStatusLabel(session.status)}
+                        </span>
+                        {billingMark ? (
+                          <Badge variant="secondary">
+                            {formatInvoiceNumberLabel(billingMark.invoiceNumber)}
+                          </Badge>
+                        ) : null}
+                      </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {session.classEndedAt
                           ? `Ended ${prettyDateTime(session.classEndedAt)}`
@@ -1321,7 +1366,9 @@ export function StudentClassesTab({
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <div className="space-y-2 border-t border-[var(--border)] px-3 py-3 text-xs md:text-sm">
-                    {!session.classEndNote?.trim() && session.postClassRecapPromptDismissed !== true ? (
+                    {session.status === 'completed' &&
+                    !session.classEndNote?.trim() &&
+                    session.postClassRecapPromptDismissed !== true ? (
                       <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
                         <p className="font-medium text-foreground">Optional: add a one-line recap for next time</p>
                         {recapOpenFor === session.id ? (
@@ -1543,7 +1590,8 @@ export function StudentClassesTab({
                   </div>
                 </CollapsibleContent>
               </Collapsible>
-            ))}
+              )
+            })}
           </div>
         )}
         </CollapsibleContent>

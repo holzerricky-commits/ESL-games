@@ -158,7 +158,7 @@ export function computeInkSessionSelectionChrome(
 
   const transformableSelectedIds = filterUnlockedTransformIds(displayCommands, selectedIds)
   const hasTransformableSelection = transformableSelectedIds.length > 0
-  /** Outlines stay when another tool is active (e.g. Type after submit); handles only in Move. */
+  /** Outlines stay when another tool is active (e.g. Type with a selected label); handles only in Move. */
   const chromeActive = editingId == null && (enabled || hasTransformableSelection)
   const hoverUnlockedIds = filterUnlockedTransformIds(displayCommands, hoverTargetIds)
 
