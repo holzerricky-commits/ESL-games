@@ -9,6 +9,7 @@ import { BookCoverThumbnail } from '@/components/books/book-cover-thumbnail'
 import { BookContentFormatBadge } from '@/components/books/book-content-format-badge'
 import { bookHasCustomCover } from '@/lib/books/book-cover-display'
 import { DAY_LABELS, fmtScheduleMinute } from '@/lib/schedule/schedule-time-labels'
+import { resolveStudentTimeZone, studentWeeklyPatternToDeviceZone } from '@/lib/schedule/zoned-time'
 import { StudentBookPickSteps } from '@/components/students/student-book-pick-steps'
 import { StudentSetupScheduleDialog } from '@/components/students/student-setup-schedule-dialog'
 import { Button } from '@/components/ui/button'
@@ -256,27 +257,35 @@ export function StudentSetupFlow({
 
                   {studentSlots.length > 0 ? (
                     <ul className="space-y-2">
-                      {studentSlots.map((slot) => (
+                      {studentSlots.map((slot) => {
+                        const deviceSlot =
+                          studentWeeklyPatternToDeviceZone({
+                            dayOfWeek: slot.dayOfWeek,
+                            startMinute: slot.startMinute,
+                            studentTimeZone: resolveStudentTimeZone(liveStudent),
+                          }) ?? slot
+                        return (
                         <li
                           key={slot.id}
                           className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-background px-4 py-3 text-sm"
                         >
                           <div className="min-w-0">
-                            <p className="font-semibold text-foreground">{DAY_LABELS[slot.dayOfWeek]}</p>
+                            <p className="font-semibold text-foreground">{DAY_LABELS[deviceSlot.dayOfWeek]}</p>
                             <p className="text-muted-foreground">
-                              {fmtScheduleMinute(slot.startMinute)} · {slot.durationMinutes} min · every week
+                              {fmtScheduleMinute(deviceSlot.startMinute)} · {slot.durationMinutes} min · every week
                             </p>
                           </div>
                           <button
                             type="button"
                             className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                            aria-label={`Remove ${DAY_LABELS[slot.dayOfWeek]} ${fmtScheduleMinute(slot.startMinute)}`}
+                            aria-label={`Remove ${DAY_LABELS[deviceSlot.dayOfWeek]} ${fmtScheduleMinute(deviceSlot.startMinute)}`}
                             onClick={() => handleRemoveSlot(slot.id)}
                           >
                             <X size={16} aria-hidden />
                           </button>
                         </li>
-                      ))}
+                        )
+                      })}
                     </ul>
                   ) : !setup.hasUpcomingClass ? (
                     <div className="rounded-xl border border-dashed border-[var(--border)] bg-background/60 px-5 py-8 text-center">

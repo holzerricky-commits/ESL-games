@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DAY_LABELS, fmtScheduleMinute } from '@/lib/schedule/schedule-time-labels'
+import { resolveStudentTimeZone, studentWeeklyPatternToDeviceZone } from '@/lib/schedule/zoned-time'
 import { addWeeks, formatWeekRangeLabel, getWeekDays, getWeekStart } from '@/lib/schedule/week-view-layout'
 import {
   getClassSessionsForDateRange,
@@ -189,25 +190,34 @@ export function StudentSetupScheduleDialog({
 
           {studentSlots.length > 0 ? (
             <ul className="max-h-28 space-y-1 overflow-auto border-t border-[var(--border)] pt-3">
-              {studentSlots.map((slot) => (
+              {studentSlots.map((slot) => {
+                const studentZone = students.find((row) => row.id === studentId)?.timeZone
+                const deviceSlot =
+                  studentWeeklyPatternToDeviceZone({
+                    dayOfWeek: slot.dayOfWeek,
+                    startMinute: slot.startMinute,
+                    studentTimeZone: resolveStudentTimeZone({ timeZone: studentZone }),
+                  }) ?? slot
+                return (
                 <li key={slot.id} className="flex items-center justify-between gap-3 py-1 text-sm">
                   <span>
-                    <span className="font-semibold text-foreground">{DAY_LABELS[slot.dayOfWeek]}</span>
+                    <span className="font-semibold text-foreground">{DAY_LABELS[deviceSlot.dayOfWeek]}</span>
                     <span className="text-muted-foreground">
                       {' '}
-                      · {fmtScheduleMinute(slot.startMinute)} · {slot.durationMinutes} min · every week
+                      · {fmtScheduleMinute(deviceSlot.startMinute)} · {slot.durationMinutes} min · every week
                     </span>
                   </span>
                   <button
                     type="button"
                     className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={`Remove ${DAY_LABELS[slot.dayOfWeek]} ${fmtScheduleMinute(slot.startMinute)}`}
+                    aria-label={`Remove ${DAY_LABELS[deviceSlot.dayOfWeek]} ${fmtScheduleMinute(deviceSlot.startMinute)}`}
                     onClick={() => handleRemoveSlot(slot.id)}
                   >
                     <X size={14} aria-hidden />
                   </button>
                 </li>
-              ))}
+                )
+              })}
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">No weekly times yet — click the calendar to add one.</p>
