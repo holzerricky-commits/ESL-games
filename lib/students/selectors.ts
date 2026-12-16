@@ -74,6 +74,7 @@ import {
   deviceDateKey,
   deviceLocalStartForStudentSlotOnDate,
   deviceWeeklyPatternToStudentZone,
+  studentWeeklyPatternToDeviceZone,
   isoFromDeviceWallClock,
   isoFromZonedWallClock,
   DEFAULT_STUDENT_TIME_ZONE,
@@ -1396,11 +1397,19 @@ export function getStudentProfileView(
       const regular = resolveStudentRegularClassSummary({
         weeklySlots: getWeeklySlotAssignments()
           .filter((slot) => slot.studentId === student.id)
-          .map((slot) => ({
-            dayOfWeek: slot.dayOfWeek,
-            startMinute: slot.startMinute,
-            durationMinutes: slot.durationMinutes,
-          })),
+          .map((slot) => {
+            const device =
+              studentWeeklyPatternToDeviceZone({
+                dayOfWeek: slot.dayOfWeek,
+                startMinute: slot.startMinute,
+                studentTimeZone: student.timeZone,
+              }) ?? slot
+            return {
+              dayOfWeek: device.dayOfWeek,
+              startMinute: device.startMinute,
+              durationMinutes: slot.durationMinutes,
+            }
+          }),
         classDurations: scheduledClasses.map((session) => session.durationMin),
       })
       return resolveStudentPaymentAgreement(registryRecord?.paymentAgreement, regular)
@@ -2912,6 +2921,39 @@ export function validateWeeklySlotUpdate(
   return { ok: true, assignment }
 }
 
+/**
+ * Length-only edit. The day and start did not change, so future classes stay
+ * on the calendar. Cancelling them and regenerating would skip those dates:
+ * the cancelled row is still there, and generation treats that as "already booked".
+ */
+function applyDurationToFutureOpenSessionsForSlot(slotId: string, durationMinutes: number): void {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayMs = today.getTime()
+  const nowIso = new Date().toISOString()
+  for (const student of getStudents()) {
+    const sessions = student.scheduledClasses ?? []
+    let changed = false
+    const nextSessions = sessions.map((session) => {
+      if (session.sourceSlotId !== slotId) return session
+      if (session.status !== 'planned' && session.status !== 'prepared') return session
+      const t = new Date(session.scheduledFor).getTime()
+      if (!Number.isFinite(t) || t < todayMs) return session
+      if (session.durationMin === durationMinutes) return session
+      changed = true
+      return { ...session, durationMin: durationMinutes, updatedAt: nowIso }
+    })
+    if (!changed) continue
+    saveStudent({
+      ...student,
+      scheduledClasses: sortClassesByDate(
+        nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+      ),
+      updatedAt: nowIso,
+    })
+  }
+}
+
 export function updateWeeklySlotAssignment(
   slotId: string,
   input: WeeklySlotAssignmentInput,
@@ -2919,12 +2961,21 @@ export function updateWeeklySlotAssignment(
   const validated = validateWeeklySlotUpdate(slotId, input)
   if (!validated.ok) return validated
   const assignment = validated.assignment
+  const previous = getWeeklySlotAssignments().find((row) => row.id === slotId)
+  const clockUnchanged =
+    previous != null &&
+    previous.dayOfWeek === assignment.dayOfWeek &&
+    previous.startMinute === assignment.startMinute
   const assignments = getWeeklySlotAssignments()
   const next = assignments
     .map((row) => (row.id === slotId ? assignment : row))
     .sort((a, b) => (a.dayOfWeek - b.dayOfWeek) || (a.startMinute - b.startMinute))
   saveWeeklySlotAssignments(next)
-  removeFutureOpenSessionsForSlot(slotId)
+  if (clockUnchanged) {
+    applyDurationToFutureOpenSessionsForSlot(slotId, assignment.durationMinutes)
+  } else {
+    removeFutureOpenSessionsForSlot(slotId)
+  }
   generateScheduledClassesWindow(30)
   notifyStudentLocalDataChanged(input.studentId)
   return { ok: true, assignment }

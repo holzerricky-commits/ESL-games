@@ -1,4 +1,5 @@
 ﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { studentWeeklyPatternToDeviceZone } from '@/lib/schedule/zoned-time'
 import { getStudents, saveStudent, saveStudents } from '@/lib/storage'
 import {
   generateScheduledClassesWindow,
@@ -656,6 +657,58 @@ describe('weekly schedule slots and rolling generation', () => {
       (row) => row.sourceSlotId === slot.assignment.id && new Date(row.scheduledFor).getDay() === 3,
     )
     expect(onWednesday.some((row) => row.status === 'planned')).toBe(true)
+  })
+
+  it('a length change keeps the student clock and the future classes', () => {
+    saveStudents([seedStudent({ timeZone: 'Asia/Shanghai' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [0, 1, 2, 3, 4, 5, 6],
+      startMinute: 0,
+      endMinute: 24 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+    generateScheduledClassesWindow(30)
+    const before = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(before.length).toBeGreaterThan(0)
+
+    // The weekly editor shows the teacher clock, then saves those fields.
+    const device = studentWeeklyPatternToDeviceZone({
+      dayOfWeek: slot.assignment.dayOfWeek,
+      startMinute: slot.assignment.startMinute,
+      studentTimeZone: 'Asia/Shanghai',
+    })
+    expect(device).toBeTruthy()
+
+    const updated = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: device!.dayOfWeek,
+      startMinute: device!.startMinute,
+      durationMinutes: 60,
+      studentId: 'student-1',
+    })
+    expect(updated.ok).toBe(true)
+    if (!updated.ok) return
+    expect(updated.assignment.dayOfWeek).toBe(slot.assignment.dayOfWeek)
+    expect(updated.assignment.startMinute).toBe(slot.assignment.startMinute)
+    expect(updated.assignment.durationMinutes).toBe(60)
+
+    const after = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id && row.status === 'planned',
+    )
+    expect(after.map((row) => row.id).sort()).toEqual(before.map((row) => row.id).sort())
+    expect(after.every((row) => row.durationMin === 60)).toBe(true)
+    expect(after.every((row) => row.scheduledFor === before.find((prev) => prev.id === row.id)?.scheduledFor)).toBe(
+      true,
+    )
   })
 
   it('getClassSessionsForDateRange returns sessions in range and excludes completed/cancelled by default', () => {

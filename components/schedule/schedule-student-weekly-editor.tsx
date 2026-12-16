@@ -12,6 +12,7 @@ import {
 } from '@/components/schedule/schedule-sheet-chrome'
 import { teacherFocusRingClass } from '@/components/teacher-chrome'
 import { DAY_LABELS, fmtScheduleMinute, scheduleMinuteOptions } from '@/lib/schedule/schedule-time-labels'
+import { resolveStudentTimeZone, studentWeeklyPatternToDeviceZone } from '@/lib/schedule/zoned-time'
 import {
   isTeachingAvailabilityOverrideError,
   type TeachingAvailabilityBlockReason,
@@ -43,20 +44,44 @@ interface ScheduleStudentWeeklyEditorProps {
 
 type EditorMode = { type: 'idle' } | { type: 'add' } | { type: 'edit'; slotId: string }
 
-function formatSlotLabel(slot: Pick<ScheduleStudentWeeklySlotRow, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>): string {
+/** Stored slots are in the student zone. The form and its labels use the teacher’s clock. */
+function deviceFieldsForStoredSlot(
+  slot: Pick<ScheduleStudentWeeklySlotRow, 'dayOfWeek' | 'startMinute'>,
+  timeZone: string | undefined,
+): { dayOfWeek: number; startMinute: number } {
+  const device = studentWeeklyPatternToDeviceZone({
+    dayOfWeek: slot.dayOfWeek,
+    startMinute: slot.startMinute,
+    studentTimeZone: resolveStudentTimeZone({ timeZone }),
+  })
+  return device ?? { dayOfWeek: slot.dayOfWeek, startMinute: slot.startMinute }
+}
+
+function formatDeviceSlotLabel(
+  slot: Pick<ScheduleStudentWeeklySlotRow, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>,
+): string {
   const day = DAY_LABELS[slot.dayOfWeek] ?? 'Day'
   return `${day} ${fmtScheduleMinute(slot.startMinute)} · ${slot.durationMinutes} min`
+}
+
+function formatStoredSlotLabel(
+  slot: Pick<ScheduleStudentWeeklySlotRow, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>,
+  timeZone: string | undefined,
+): string {
+  return formatDeviceSlotLabel({ ...slot, ...deviceFieldsForStoredSlot(slot, timeZone) })
 }
 
 function defaultFormValues(
   studentId: string,
   config: TeacherWeeklyScheduleConfig,
+  timeZone: string | undefined,
   slot?: ScheduleStudentWeeklySlotRow,
 ): SlotFormValues {
   if (slot) {
+    const device = deviceFieldsForStoredSlot(slot, timeZone)
     return {
-      dayOfWeek: slot.dayOfWeek,
-      startMinute: slot.startMinute,
+      dayOfWeek: device.dayOfWeek,
+      startMinute: device.startMinute,
       durationMinutes: slot.durationMinutes,
       studentId,
     }
@@ -81,7 +106,7 @@ export function ScheduleStudentWeeklyEditor({
   onChanged,
 }: ScheduleStudentWeeklyEditorProps) {
   const [mode, setMode] = useState<EditorMode>({ type: 'idle' })
-  const [values, setValues] = useState<SlotFormValues>(() => defaultFormValues(studentId, config))
+  const [values, setValues] = useState<SlotFormValues>(() => defaultFormValues(studentId, config, timeZone))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [overridePrompt, setOverridePrompt] = useState<{
@@ -97,8 +122,8 @@ export function ScheduleStudentWeeklyEditor({
   useEffect(() => {
     setMode({ type: 'idle' })
     setError(null)
-    setValues(defaultFormValues(studentId, config))
-  }, [studentId, config])
+    setValues(defaultFormValues(studentId, config, timeZone))
+  }, [studentId, config, timeZone])
 
   function closeEditor() {
     setMode({ type: 'idle' })
@@ -108,14 +133,14 @@ export function ScheduleStudentWeeklyEditor({
 
   function startAdd() {
     if (disabled) return
-    setValues(defaultFormValues(studentId, config))
+    setValues(defaultFormValues(studentId, config, timeZone))
     setError(null)
     setMode({ type: 'add' })
   }
 
   function startEdit(slot: ScheduleStudentWeeklySlotRow) {
     if (disabled) return
-    setValues(defaultFormValues(studentId, config, slot))
+    setValues(defaultFormValues(studentId, config, timeZone, slot))
     setError(null)
     setMode({ type: 'edit', slotId: slot.id })
   }
@@ -124,7 +149,7 @@ export function ScheduleStudentWeeklyEditor({
     if (disabled) return
     if (
       !window.confirm(
-        `Remove ${formatSlotLabel(slot)} for ${studentName}? Upcoming classes from this weekly time will be removed from the calendar.`,
+        `Remove ${formatStoredSlotLabel(slot, timeZone)} for ${studentName}? Upcoming classes from this weekly time will be removed from the calendar.`,
       )
     ) {
       return
@@ -134,7 +159,7 @@ export function ScheduleStudentWeeklyEditor({
       toast.error(result.error)
       return
     }
-    toast.success(`Removed weekly time · ${formatSlotLabel(slot)}`)
+    toast.success(`Removed weekly time · ${formatStoredSlotLabel(slot, timeZone)}`)
     if (mode.type === 'edit' && mode.slotId === slot.id) closeEditor()
     onChanged()
   }
@@ -161,7 +186,7 @@ export function ScheduleStudentWeeklyEditor({
         return
       }
       setOverridePrompt(null)
-      toast.success(`Weekly time set · ${formatSlotLabel(values)}`)
+      toast.success(`Weekly time set · ${formatDeviceSlotLabel(values)}`)
       closeEditor()
       onChanged()
       return
@@ -194,7 +219,7 @@ export function ScheduleStudentWeeklyEditor({
         return
       }
       setOverridePrompt(null)
-      toast.success(`Weekly time updated · ${formatSlotLabel(values)}`)
+      toast.success(`Weekly time updated · ${formatDeviceSlotLabel(values)}`)
       closeEditor()
       onChanged()
     }
@@ -239,7 +264,7 @@ export function ScheduleStudentWeeklyEditor({
                 )}
               >
                 <span className="min-w-0 flex-1 truncate text-[12px] font-medium tracking-tight text-foreground">
-                  {formatSlotLabel(slot)}
+                  {formatStoredSlotLabel(slot, timeZone)}
                 </span>
                 {!disabled && !editing ? (
                   <div className="flex shrink-0 items-center">
@@ -249,7 +274,7 @@ export function ScheduleStudentWeeklyEditor({
                         'inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--surface-3)] hover:text-foreground',
                         teacherFocusRingClass,
                       )}
-                      aria-label={`Edit ${formatSlotLabel(slot)}`}
+                      aria-label={`Edit ${formatStoredSlotLabel(slot, timeZone)}`}
                       onClick={() => startEdit(slot)}
                     >
                       <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
@@ -260,7 +285,7 @@ export function ScheduleStudentWeeklyEditor({
                         'inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--surface-3)] hover:text-[var(--brand-red)]',
                         teacherFocusRingClass,
                       )}
-                      aria-label={`Remove ${formatSlotLabel(slot)}`}
+                      aria-label={`Remove ${formatStoredSlotLabel(slot, timeZone)}`}
                       onClick={() => handleRemove(slot)}
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />

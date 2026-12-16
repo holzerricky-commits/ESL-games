@@ -165,6 +165,49 @@ export function deviceWeeklyPatternToStudentZone(input: {
   return { dayOfWeek: wall.dayOfWeek, startMinute: wall.startMinute }
 }
 
+function nextDateKeyForWeekday(dayOfWeek: number, timeZone: string, from: Date): string | null {
+  let ymd = zonedDateKeyToday(timeZone, from)
+  for (let i = 0; i < 7; i += 1) {
+    if (dayOfWeekForDateKey(ymd, timeZone) === dayOfWeek) return ymd
+    const next = addDaysToDateKey(ymd, 1)
+    if (!next) return null
+    ymd = next
+  }
+  return null
+}
+
+/**
+ * Inverse of `deviceWeeklyPatternToStudentZone`.
+ * Stored slots are student-zone wall clocks. Teacher forms and labels speak device-local time.
+ * Passing the stored day/minute straight back into a save treats it as device time and shifts the class.
+ */
+export function studentWeeklyPatternToDeviceZone(input: {
+  dayOfWeek: number
+  startMinute: number
+  studentTimeZone: string
+  deviceTimeZone?: string
+  from?: Date
+}): { dayOfWeek: number; startMinute: number } | null {
+  const studentTz = isValidIanaTimeZone(input.studentTimeZone)
+    ? input.studentTimeZone
+    : DEFAULT_STUDENT_TIME_ZONE
+  const deviceTz =
+    input.deviceTimeZone && isValidIanaTimeZone(input.deviceTimeZone)
+      ? input.deviceTimeZone
+      : getDeviceTimeZone()
+  const ymd = nextDateKeyForWeekday(input.dayOfWeek, studentTz, input.from ?? new Date())
+  if (!ymd) return null
+  const iso = isoFromZonedWallClock({
+    timeZone: studentTz,
+    ymd,
+    startMinute: input.startMinute,
+  })
+  if (!iso) return null
+  const wall = wallClockInZone(iso, deviceTz)
+  if (!wall) return null
+  return { dayOfWeek: wall.dayOfWeek, startMinute: wall.startMinute }
+}
+
 /**
  * If this student-anchored slot produces an occurrence on the given device-local
  * calendar day, return that occurrence’s device-local start minute.

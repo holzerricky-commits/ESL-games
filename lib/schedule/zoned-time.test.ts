@@ -5,6 +5,7 @@ import {
   formatDualClassTime,
   isoFromZonedWallClock,
   resolveStudentTimeZone,
+  studentWeeklyPatternToDeviceZone,
   wallClockInZone,
 } from '@/lib/schedule/zoned-time'
 
@@ -60,6 +61,61 @@ describe('zoned-time', () => {
     expect(converted!.startMinute % 30).toBe(0)
     expect(converted!.dayOfWeek).toBeGreaterThanOrEqual(0)
     expect(converted!.dayOfWeek).toBeLessThanOrEqual(6)
+  })
+
+  it('maps a stored China weekly time back onto the teacher clock', () => {
+    const from = new Date(Date.UTC(2026, 0, 5, 12, 0, 0))
+    expect(
+      studentWeeklyPatternToDeviceZone({
+        dayOfWeek: 1,
+        startMinute: 17 * 60,
+        studentTimeZone: 'Asia/Shanghai',
+        deviceTimeZone: 'Europe/Berlin',
+        from,
+      }),
+    ).toEqual({ dayOfWeek: 1, startMinute: 10 * 60 })
+
+    // 02:00 Monday in China is 19:00 Sunday in Berlin (winter).
+    expect(
+      studentWeeklyPatternToDeviceZone({
+        dayOfWeek: 1,
+        startMinute: 2 * 60,
+        studentTimeZone: 'Asia/Shanghai',
+        deviceTimeZone: 'Europe/Berlin',
+        from,
+      }),
+    ).toEqual({ dayOfWeek: 0, startMinute: 19 * 60 })
+
+    expect(
+      studentWeeklyPatternToDeviceZone({
+        dayOfWeek: 3,
+        startMinute: 18 * 60 + 30,
+        studentTimeZone: 'Asia/Shanghai',
+        deviceTimeZone: 'Asia/Shanghai',
+        from,
+      }),
+    ).toEqual({ dayOfWeek: 3, startMinute: 18 * 60 + 30 })
+  })
+
+  it('round-trips a device weekly time through the student zone', () => {
+    const from = new Date(2026, 0, 5, 12, 0, 0, 0)
+    const deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    const stored = deviceWeeklyPatternToStudentZone({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      studentTimeZone: 'Asia/Shanghai',
+      from,
+    })
+    expect(stored).toBeTruthy()
+    expect(
+      studentWeeklyPatternToDeviceZone({
+        dayOfWeek: stored!.dayOfWeek,
+        startMinute: stored!.startMinute,
+        studentTimeZone: 'Asia/Shanghai',
+        deviceTimeZone: deviceTz,
+        from,
+      }),
+    ).toEqual({ dayOfWeek: 1, startMinute: 10 * 60 })
   })
 
   it('formats dual class time and omits secondary when zones match', () => {
