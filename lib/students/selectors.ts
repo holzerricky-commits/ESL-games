@@ -4854,6 +4854,19 @@ export function getLastStoppedCarryLine(
   return `Last time: Page ${pageLabel} (last reader session)`
 }
 
+/**
+ * Weekly classes use `class-{slotId}-{studentDate}`. A same-day time edit cancels
+ * that row and keeps the id, so the replacement must not reuse it. Lookups take
+ * the first row with an id, and the cancelled one sorts earlier, which blocks start.
+ */
+function uniqueGeneratedClassId(slotId: string, ymd: string, usedIds: ReadonlySet<string>): string {
+  const base = `class-${slotId}-${ymd}`
+  if (!usedIds.has(base)) return base
+  let n = 2
+  while (usedIds.has(`${base}-${n}`)) n += 1
+  return `${base}-${n}`
+}
+
 export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: true } {
   if (typeof window === 'undefined') return { ok: true }
   ensureWeeklySlotsAnchoredToStudentTz()
@@ -4874,6 +4887,13 @@ export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: tr
     const student = studentsById.get(slot.studentId)
     if (!student) continue
     const studentTz = resolveStudentTimeZone(student)
+    const usedIds = new Set<string>()
+    for (const session of student.scheduledClasses ?? []) {
+      if (typeof session.id === 'string' && session.id) usedIds.add(session.id)
+    }
+    for (const session of generatedByStudent.get(slot.studentId) ?? []) {
+      usedIds.add(session.id)
+    }
     let ymd = zonedDateKeyToday(studentTz)
     for (let i = 0; i <= windowDays + 2; i += 1) {
       if (!ymd) break
@@ -4896,8 +4916,10 @@ export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: tr
               )
               if (!existing) {
                 const nowIso = new Date().toISOString()
+                const id = uniqueGeneratedClassId(slot.id, ymd, usedIds)
+                usedIds.add(id)
                 const generated: StudentClassSession = {
-                  id: `class-${slot.id}-${ymd}`,
+                  id,
                   sourceSlotId: slot.id,
                   title: `${student.name} class`,
                   scheduledFor,

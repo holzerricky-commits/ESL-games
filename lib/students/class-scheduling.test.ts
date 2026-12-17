@@ -658,6 +658,47 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(onWednesday.some((row) => row.status === 'planned')).toBe(true)
   })
 
+  it('same-day weekly time change keeps the new class startable', () => {
+    saveStudents([seedStudent()])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1],
+      startMinute: 9 * 60,
+      endMinute: 18 * 60,
+      slotMinutes: 30,
+    })
+    const slot = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(slot.ok).toBe(true)
+    if (!slot.ok) return
+    generateScheduledClassesWindow(21)
+
+    const updated = updateWeeklySlotAssignment(slot.assignment.id, {
+      dayOfWeek: 1,
+      startMinute: 11 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(updated.ok).toBe(true)
+
+    const rows = getStudentScheduledClasses('student-1').filter(
+      (row) => row.sourceSlotId === slot.assignment.id,
+    )
+    const ids = rows.map((row) => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
+
+    const planned = rows.find((row) => row.status === 'planned')
+    expect(planned).toBeTruthy()
+    if (!planned) return
+    expect(startStudentClassSession('student-1', planned.id).ok).toBe(true)
+    expect(
+      getStudentScheduledClasses('student-1').find((row) => row.id === planned.id)?.status,
+    ).toBe('in_progress')
+  })
+
   it('getClassSessionsForDateRange returns sessions in range and excludes completed/cancelled by default', () => {
     saveStudents([seedStudent()])
     const inRange = upsertStudentClassSession('student-1', {
