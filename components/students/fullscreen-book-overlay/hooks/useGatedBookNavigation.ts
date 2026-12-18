@@ -234,14 +234,14 @@ export function useGatedBookNavigation({
   }, [])
 
   const requestGoToPage = useCallback(
-    (nextPage: number) => {
-      if (!selectedBookId || !selectedUnitId || !selectedUnit) return
+    (nextPage: number): boolean => {
+      if (!selectedBookId || !selectedUnitId || !selectedUnit) return false
       const normalizedNext = normalizePageTurnTarget({
         nextPage,
         visiblePages,
         readerBounds,
       })
-      if (normalizedNext === anchorRef.current) return
+      if (normalizedNext === anchorRef.current) return false
 
       stepQueueRef.current = []
       drainingRef.current = false
@@ -252,6 +252,7 @@ export function useGatedBookNavigation({
 
       resetReaderPrefetchDirectionBias()
       commitPageNow(normalizedNext, 'jump')
+      return true
     },
     [
       selectedBookId,

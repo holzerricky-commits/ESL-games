@@ -6,6 +6,29 @@ export const STUDENT_BOOK_PLACE_SAVE_DEBOUNCE_MS = 400
 
 type PendingPlace = { studentId: string; bookId: string; unitId: string; pdfPage: number }
 
+/**
+ * Page to store after a TOC or notebook jump.
+ * Those jumps set the reader page before `goToPage` runs, so a landing page that
+ * already matches the anchor never reaches the normal place write. When navigation
+ * did commit, it already stored the snapped page — don't write a second one.
+ */
+export function teachingJumpPlaceWrite(args: {
+  navigationCommitted: boolean
+  isPrepMode: boolean
+  studentId: string | null | undefined
+  bookId: string
+  unitId: string
+  pdfPage: number
+}): { bookId: string; unitId: string; pdfPage: number; studentId: string | null } | null {
+  if (args.navigationCommitted) return null
+  const bookId = args.bookId.trim()
+  const unitId = args.unitId.trim()
+  const pdfPage = Math.floor(Number(args.pdfPage))
+  if (!bookId || !unitId || !Number.isFinite(pdfPage) || pdfPage < 1) return null
+  const studentId = args.isPrepMode ? '' : (args.studentId ?? '').trim()
+  return { bookId, unitId, pdfPage, studentId: studentId || null }
+}
+
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
 let pending: PendingPlace | null = null
 
