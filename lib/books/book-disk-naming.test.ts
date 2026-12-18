@@ -5,6 +5,7 @@ import {
   buildCanonicalMainPdfFileName,
   planBookDiskCleanup,
   planBookUploadFromFileName,
+  rewriteAudioIndexPathsForFolderMove,
   slugifyDiskSegment,
 } from '@/lib/books/book-disk-naming'
 import type { BookRecord } from '@/lib/books/types'
@@ -172,5 +173,66 @@ describe('applyDiskCleanupPlanToBook', () => {
         notCountedPdfPages: [2],
       },
     })
+  })
+})
+
+describe('rewriteAudioIndexPathsForFolderMove', () => {
+  it('rewrites listening tracks that moved with the book folder', () => {
+    const tracks = [
+      {
+        id: 'hello',
+        title: 'Hello',
+        fileName: 'hello.mp3',
+        filePath: 'book-library/JOURNEYS G3 BOOK 1/audio/hello.mp3',
+      },
+      {
+        id: 'other-book',
+        fileName: 'keep.mp3',
+        filePath: 'book-library/other-book/audio/keep.mp3',
+      },
+    ]
+    const rewritten = rewriteAudioIndexPathsForFolderMove(
+      tracks,
+      'JOURNEYS G3 BOOK 1',
+      'journeys-g3-book-1',
+    )
+    expect(rewritten.changed).toBe(true)
+    expect(rewritten.tracks).toEqual([
+      {
+        id: 'hello',
+        title: 'Hello',
+        fileName: 'hello.mp3',
+        filePath: 'book-library/journeys-g3-book-1/audio/hello.mp3',
+      },
+      tracks[1],
+    ])
+  })
+
+  it('normalizes backslashes and ignores a same-folder or non-array index', () => {
+    const rewritten = rewriteAudioIndexPathsForFolderMove(
+      [{ id: 'a', filePath: 'book-library\\old folder\\audio\\a.mp3' }],
+      'old folder',
+      'new-folder',
+    )
+    expect(rewritten.changed).toBe(true)
+    expect(rewritten.tracks).toEqual([
+      { id: 'a', filePath: 'book-library/new-folder/audio/a.mp3' },
+    ])
+    expect(
+      rewriteAudioIndexPathsForFolderMove(
+        [{ filePath: 'book-library/same/audio/a.mp3' }],
+        'same',
+        'same',
+      ).changed,
+    ).toBe(false)
+    expect(rewriteAudioIndexPathsForFolderMove({ filePath: 'nope' }, 'old', 'new')).toEqual({
+      tracks: { filePath: 'nope' },
+      changed: false,
+    })
+  })
+
+  it('does not rewrite a folder whose name only shares a prefix', () => {
+    const tracks = [{ filePath: 'book-library/scan-extra/audio/a.mp3' }]
+    expect(rewriteAudioIndexPathsForFolderMove(tracks, 'scan', 'clean').changed).toBe(false)
   })
 })
