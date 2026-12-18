@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  convertWeeklyPatternBetweenZones,
   DEFAULT_STUDENT_TIME_ZONE,
   deviceWeeklyPatternToStudentZone,
   formatDualClassTime,
@@ -43,6 +44,26 @@ describe('zoned-time', () => {
     expect(Math.abs((summerBerlin!.startMinute - winterBerlin!.startMinute + 24 * 60) % (24 * 60))).toBe(
       60,
     )
+  })
+
+  it('converts a weekly pattern between zones from the pattern, not a one-off clock', () => {
+    const from = new Date('2026-01-05T00:00:00.000Z')
+    const converted = convertWeeklyPatternBetweenZones({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      fromTimeZone: 'Asia/Shanghai',
+      toTimeZone: 'America/New_York',
+      from,
+    })
+    const iso = isoFromZonedWallClock({
+      timeZone: 'Asia/Shanghai',
+      ymd: '2026-01-05',
+      startMinute: 10 * 60,
+    })
+    expect(iso).toBeTruthy()
+    const wall = wallClockInZone(iso!, 'America/New_York')
+    expect(converted).toEqual({ dayOfWeek: wall!.dayOfWeek, startMinute: wall!.startMinute })
+    expect(converted).toEqual({ dayOfWeek: 0, startMinute: 21 * 60 })
   })
 
   it('converts a device weekly pattern into student zone wall clock', () => {

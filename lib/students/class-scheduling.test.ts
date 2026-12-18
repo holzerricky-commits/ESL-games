@@ -76,6 +76,7 @@ import {
   resolveClassEndBookmark,
   getSpotlightClassSessionId,
   updateStudentClassSelectedSection,
+  updateStudentTimeZone,
   updateStudentClassPrep,
   toStudentBookSectionRef,
   buildSpreadPageSpanKey,
@@ -90,7 +91,8 @@ import {
 } from '@/lib/students/selectors'
 import type { BookLibraryPayload } from '@/lib/books/types'
 import { saveUnitPage } from '@/lib/books/progress'
-import { wallClockInZone } from '@/lib/schedule/zoned-time'
+import { convertWeeklyPatternBetweenZones, wallClockInZone } from '@/lib/schedule/zoned-time'
+import { WEEKLY_SLOT_ASSIGNMENTS_KEY } from '@/lib/local-data/weekly-schedule-disk-client'
 import type { StudentClassSession, StudentRecord } from '@/lib/types'
 class LocalStorageMock {
   private map = new Map<string, string>()
@@ -4212,5 +4214,118 @@ describe('class sessions and outcomes', () => {
     transitionStudentClassStatus('student-1', cancelled.session.id, 'cancelled')
     const startCancelled = startStudentClassSession('student-1', cancelled.session.id)
     expect(startCancelled.ok).toBe(false)
+  })
+
+  it('does not adopt a moved class as the weekly time when anchoring slots', () => {
+    const moved = new Date()
+    moved.setHours(11, 0, 0, 0)
+    const daysUntilWednesday = (3 - moved.getDay() + 7) % 7 || 7
+    moved.setDate(moved.getDate() + daysUntilWednesday)
+    const nowIso = new Date().toISOString()
+    saveStudents([
+      seedStudent({
+        scheduledClasses: [
+          {
+            id: 'class-moved',
+            sourceSlotId: 'slot-anchor',
+            title: 'Moved',
+            scheduledFor: moved.toISOString(),
+            durationMin: 30,
+            status: 'planned',
+            goals: [],
+            activities: [],
+            plannedVocabulary: [],
+            introducedWords: [],
+            practicedWords: [],
+            reviewedWords: [],
+            learnedWords: [],
+            vocabularyReviewPlan: [],
+            practiceItems: [],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+        ],
+      }),
+    ])
+    localStorage.setItem(
+      WEEKLY_SLOT_ASSIGNMENTS_KEY,
+      JSON.stringify([
+        {
+          id: 'slot-anchor',
+          dayOfWeek: 1,
+          startMinute: 10 * 60,
+          durationMinutes: 30,
+          studentId: 'student-1',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ]),
+    )
+
+    generateScheduledClassesWindow(30)
+
+    const slot = getWeeklySlotAssignments().find((row) => row.id === 'slot-anchor')
+    expect(slot?.dayOfWeek).toBe(1)
+    expect(slot?.startMinute).toBe(10 * 60)
+  })
+
+  it('keeps the weekly pattern when the student timezone changes after a one-off move', () => {
+    saveStudents([seedStudent({ timeZone: 'Asia/Shanghai' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [0, 1, 2, 3, 4, 5, 6],
+      startMinute: 8 * 60,
+      endMinute: 21 * 60,
+      slotMinutes: 30,
+    })
+    const created = upsertWeeklySlotAssignment({
+      dayOfWeek: 1,
+      startMinute: 10 * 60,
+      durationMinutes: 30,
+      studentId: 'student-1',
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    generateScheduledClassesWindow(30)
+    const beforeMove = getStudentScheduledClasses('student-1').find(
+      (row) => row.sourceSlotId === created.assignment.id,
+    )
+    expect(beforeMove).toBeTruthy()
+    if (!beforeMove) return
+    const originalIso = beforeMove.scheduledFor
+
+    const movedDay = new Date(beforeMove.scheduledFor)
+    movedDay.setDate(movedDay.getDate() + 2)
+    const moved = rescheduleSingleClassOccurrence(
+      'student-1',
+      beforeMove.id,
+      movedDay,
+      15 * 60,
+      30,
+    )
+    expect(moved.ok).toBe(true)
+
+    const pattern = getWeeklySlotAssignments().find((row) => row.id === created.assignment.id)
+    expect(pattern).toBeTruthy()
+    if (!pattern) return
+    const expected = convertWeeklyPatternBetweenZones({
+      dayOfWeek: pattern.dayOfWeek,
+      startMinute: pattern.startMinute,
+      fromTimeZone: 'Asia/Shanghai',
+      toTimeZone: 'Europe/Berlin',
+    })
+    expect(expected).toBeTruthy()
+
+    const updated = updateStudentTimeZone('student-1', 'Europe/Berlin')
+    expect(updated).toEqual({ ok: true, timeZone: 'Europe/Berlin' })
+
+    const slot = getWeeklySlotAssignments().find((row) => row.id === created.assignment.id)
+    expect(slot?.dayOfWeek).toBe(expected!.dayOfWeek)
+    expect(slot?.startMinute).toBe(Math.floor(expected!.startMinute / 30) * 30)
+
+    const revived = getStudentScheduledClasses('student-1').filter(
+      (row) => new Date(row.scheduledFor).toISOString() === new Date(originalIso).toISOString(),
+    )
+    expect(revived).toEqual([])
   })
 })
