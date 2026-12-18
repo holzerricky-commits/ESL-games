@@ -315,3 +315,41 @@ export function dayOfWeekForDateKey(ymd: string, timeZone: string): number | nul
   const wall = wallClockInZone(iso, timeZone)
   return wall?.dayOfWeek ?? null
 }
+
+/**
+ * Re-express a weekly wall clock from one zone into another.
+ * Uses the next matching weekday so the offset is the one future classes will hit.
+ * A spring-forward gap skips to the following week.
+ */
+export function convertWeeklyPatternBetweenZones(input: {
+  dayOfWeek: number
+  startMinute: number
+  fromTimeZone: string
+  toTimeZone: string
+  from?: Date
+}): { dayOfWeek: number; startMinute: number } | null {
+  const fromTz = isValidIanaTimeZone(input.fromTimeZone) ? input.fromTimeZone : DEFAULT_STUDENT_TIME_ZONE
+  const toTz = isValidIanaTimeZone(input.toTimeZone) ? input.toTimeZone : DEFAULT_STUDENT_TIME_ZONE
+  const dayOfWeek = Math.floor(input.dayOfWeek)
+  const startMinute = Math.floor(input.startMinute)
+  if (dayOfWeek < 0 || dayOfWeek > 6) return null
+  if (!Number.isFinite(startMinute) || startMinute < 0 || startMinute >= 24 * 60) return null
+
+  let weekStart = zonedDateKeyToday(fromTz, input.from ?? new Date())
+  for (let week = 0; week < 3 && weekStart; week += 1) {
+    let cursor: string | null = weekStart
+    for (let i = 0; i < 7 && cursor; i += 1) {
+      if (dayOfWeekForDateKey(cursor, fromTz) === dayOfWeek) {
+        const iso = isoFromZonedWallClock({ timeZone: fromTz, ymd: cursor, startMinute })
+        if (iso) {
+          const wall = wallClockInZone(iso, toTz)
+          if (wall) return { dayOfWeek: wall.dayOfWeek, startMinute: wall.startMinute }
+        }
+        break
+      }
+      cursor = addDaysToDateKey(cursor, 1)
+    }
+    weekStart = addDaysToDateKey(weekStart, 7)
+  }
+  return null
+}

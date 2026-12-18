@@ -73,6 +73,7 @@ import {
   dayOfWeekForDateKey,
   deviceDateKey,
   deviceLocalStartForStudentSlotOnDate,
+  convertWeeklyPatternBetweenZones,
   deviceWeeklyPatternToStudentZone,
   isoFromDeviceWallClock,
   isoFromZonedWallClock,
@@ -986,9 +987,21 @@ function occurrenceDateKeyForSession(
 }
 
 /**
- * One-time: rewrite weekly slot day/minute into each student’s timezone and
- * rewrite exception date keys to match. Existing session instants stay.
+ * True when this class still sits on the pre-anchor device weekly clock.
+ * A one-off move (different weekday or start) must not become the weekly pattern.
  */
+function sessionMatchesDeviceWeeklySlot(
+  session: { scheduledFor: string },
+  slot: { dayOfWeek: number; startMinute: number },
+): boolean {
+  const when = new Date(session.scheduledFor)
+  if (!Number.isFinite(when.getTime())) return false
+  const snapped =
+    Math.floor((when.getHours() * 60 + when.getMinutes()) / SLOT_MINUTES) * SLOT_MINUTES
+  const slotMinute = Math.floor(slot.startMinute / SLOT_MINUTES) * SLOT_MINUTES
+  return when.getDay() === slot.dayOfWeek && snapped === slotMinute
+}
+
 function persistWeeklyScheduleConfig(next: TeacherWeeklyScheduleConfig): void {
   if (typeof window === 'undefined') return
   if (isWeeklyScheduleDiskActive()) {
@@ -1003,6 +1016,12 @@ function persistWeeklyScheduleConfig(next: TeacherWeeklyScheduleConfig): void {
   }
 }
 
+/**
+ * One-time: rewrite weekly slot day/minute into each student’s timezone and
+ * rewrite exception date keys to match. Existing session instants stay.
+ * Only an occurrence that still matches the stored device clock may supply the
+ * new wall time. A moved class is not the weekly pattern.
+ */
 export function ensureWeeklySlotsAnchoredToStudentTz(): void {
   if (typeof window === 'undefined') return
   const config = getTeacherWeeklyScheduleConfig()
@@ -1024,7 +1043,7 @@ export function ensureWeeklySlotsAnchoredToStudentTz(): void {
       })
       .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
 
-    const fromSession = futureSessions[0]
+    const fromSession = futureSessions.find((session) => sessionMatchesDeviceWeeklySlot(session, slot))
     if (fromSession) {
       const wall = wallClockInZone(fromSession.scheduledFor, studentTz)
       if (wall) {
@@ -1061,7 +1080,7 @@ export function ensureWeeklySlotsAnchoredToStudentTz(): void {
       if (session.sourceSlotId !== exception.slotId) return false
       return localDateKey(new Date(session.scheduledFor)) === exception.localDate
     })
-    if (matchingSession) {
+    if (matchingSession && sessionMatchesDeviceWeeklySlot(matchingSession, oldSlot)) {
       const wall = wallClockInZone(matchingSession.scheduledFor, studentTz)
       if (wall) return { ...exception, localDate: wall.dateKey, updatedAt: new Date().toISOString() }
     }
@@ -3072,34 +3091,54 @@ export function updateStudentTimeZone(
     timeZone: trimmed,
     updatedAt: new Date().toISOString(),
   })
-  // Re-express weekly slots in the new zone from existing absolute session times when possible.
+  // Keep the weekly pattern. A one-off move must not become the new clock.
   if (previous !== trimmed) {
     const config = getTeacherWeeklyScheduleConfig()
     if (config.slotTimesAnchoredToStudentTz) {
       const assignments = getWeeklySlotAssignments()
-      const nowMs = Date.now()
-      let changed = false
-      const next = assignments.map((slot) => {
+      const studentSlotIds = new Set(
+        assignments.filter((slot) => slot.studentId === studentId).map((slot) => slot.id),
+      )
+      let slotsChanged = false
+      const nextSlots = assignments.map((slot) => {
         if (slot.studentId !== studentId) return slot
-        const future = (student.scheduledClasses ?? [])
-          .filter((session) => {
-            if (session.sourceSlotId !== slot.id) return false
-            if (session.status === 'cancelled') return false
-            const t = new Date(session.scheduledFor).getTime()
-            return Number.isFinite(t) && t >= nowMs - 24 * 60 * 60 * 1000
-          })
-          .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
-        const wall = future[0] ? wallClockInZone(future[0].scheduledFor, trimmed) : null
-        if (!wall) return slot
-        changed = true
+        const converted = convertWeeklyPatternBetweenZones({
+          dayOfWeek: slot.dayOfWeek,
+          startMinute: slot.startMinute,
+          fromTimeZone: previous,
+          toTimeZone: trimmed,
+        })
+        if (!converted) return slot
+        const startMinute = Math.floor(converted.startMinute / SLOT_MINUTES) * SLOT_MINUTES
+        if (converted.dayOfWeek === slot.dayOfWeek && startMinute === slot.startMinute) return slot
+        slotsChanged = true
         return {
           ...slot,
-          dayOfWeek: wall.dayOfWeek,
-          startMinute: Math.floor(wall.startMinute / SLOT_MINUTES) * SLOT_MINUTES,
+          dayOfWeek: converted.dayOfWeek,
+          startMinute,
           updatedAt: new Date().toISOString(),
         }
       })
-      if (changed) saveWeeklySlotAssignments(next)
+      if (slotsChanged) saveWeeklySlotAssignments(nextSlots)
+
+      const nowIso = new Date().toISOString()
+      let exceptionsChanged = false
+      const nextExceptions = getWeeklySlotExceptions().map((exception) => {
+        if (!studentSlotIds.has(exception.slotId)) return exception
+        const slot = assignments.find((row) => row.id === exception.slotId)
+        if (!slot) return exception
+        const iso = isoFromZonedWallClock({
+          timeZone: previous,
+          ymd: exception.localDate,
+          startMinute: slot.startMinute,
+        })
+        if (!iso) return exception
+        const wall = wallClockInZone(iso, trimmed)
+        if (!wall || wall.dateKey === exception.localDate) return exception
+        exceptionsChanged = true
+        return { ...exception, localDate: wall.dateKey, updatedAt: nowIso }
+      })
+      if (exceptionsChanged) saveWeeklySlotExceptions(nextExceptions)
     }
     generateScheduledClassesWindow(30)
   }
