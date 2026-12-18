@@ -28,9 +28,10 @@ export async function POST(req: NextRequest) {
   }
 
   if (typeof body.choiceUrl === 'string') {
-    const url = await storePictureChoice(studentId, cardId, body.choiceUrl)
-    return url
-      ? NextResponse.json({ url })
+    const stored = await storePictureChoice(studentId, cardId, body.choiceUrl)
+    if (stored && 'skipped' in stored) return NextResponse.json({ skipped: true })
+    return stored
+      ? NextResponse.json({ url: stored.url })
       : NextResponse.json({ error: 'That picture could not be downloaded.' }, { status: 502 })
   }
 

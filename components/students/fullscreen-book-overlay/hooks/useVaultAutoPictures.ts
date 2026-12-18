@@ -10,6 +10,7 @@ import {
   setLessonVaultCardPicture,
 } from '@/lib/lesson-vault/disk-client'
 import { deleteLessonVaultPicture, uploadLessonVaultPicture } from '@/lib/lesson-vault/picture-client'
+import { pictureChoiceMayReplace } from '@/lib/lesson-vault/picture-choice'
 import { isLocalVaultPictureUrl } from '@/lib/lesson-vault/picture-paths'
 import { pictureWordKey, type LessonVaultCard } from '@/lib/lesson-vault/types'
 
@@ -237,14 +238,22 @@ export function useVaultAutoPictures() {
       const card = findCard(sid, cardId)
       const choice = card?.pictureChoices[index]
       if (!card || !choice || busyRef.current.has(cardId)) return false
+      const beforeUrl = card.imageUrl
       busyRef.current.add(cardId)
       markFinding(cardId, true)
       try {
-        const result = await postAuto<{ url?: string }>({ studentId: sid, cardId, choiceUrl: choice.full })
+        const result = await postAuto<{ url?: string; skipped?: boolean }>({
+          studentId: sid,
+          cardId,
+          choiceUrl: choice.full,
+        })
+        if (result?.skipped) return false
         if (!result?.url) {
           toast.error('That picture could not be downloaded. Try another one.')
           return false
         }
+        const current = findCard(sid, cardId)
+        if (!pictureChoiceMayReplace(beforeUrl, current?.imageUrl)) return false
         if (!setLessonVaultCardPicture(sid, cardId, result.url, (m) => toast.error(m), 'auto')) return false
         patchLessonVaultCardPicture(sid, cardId, { autoPicture: 'found', pictureChoiceIndex: index })
         return true
