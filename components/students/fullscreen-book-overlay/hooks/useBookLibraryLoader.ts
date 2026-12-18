@@ -116,10 +116,7 @@ export function useBookLibraryLoader({
         setSelectedBookId(selectedBookId)
         setSelectedUnitId(selectedUnitId)
         setPageNumber(pageNumber)
-        const nextNumPages = nextNumPagesAfterSelectionChange(nextUnitId, getCachedNumPagesRef.current)
-        if (nextNumPages !== 'keep') {
-          setNumPages(nextNumPages)
-        }
+        setNumPages(nextNumPagesAfterSelectionChange(nextUnitId, getCachedNumPagesRef.current))
       } catch (e) {
         if (!active) return
         setError(e instanceof Error ? e.message : 'Could not load books.')

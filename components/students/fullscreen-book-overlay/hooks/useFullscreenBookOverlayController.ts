@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { nextNumPagesAfterSelectionChange } from '@/lib/books/book-reader-selection-num-pages'
 import { resolveSpreadGutterPullRatio, spreadSidePullPx } from '@/lib/books/spread-gutter'
 import type { BookLibraryPayload } from '@/lib/books/types'
 import { patchStudentWorkCaption } from '@/lib/books/book-capture'
@@ -366,8 +367,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
       setSelectedBookId(nextBook)
       setSelectedUnitId(nextUnit)
       setPageNumber(nextPage)
-      const cachedPages = getCachedNumPages(nextUnit)
-      if (cachedPages != null) setNumPages(cachedPages)
+      setNumPages(nextNumPagesAfterSelectionChange(nextUnit, getCachedNumPages))
       onSwitchTeachingBook?.(nextBook, nextUnit)
     },
     [
@@ -1884,8 +1884,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
       setSelectedBookId(bookId)
       setSelectedUnitId(nextUnitId)
       setPageNumber(targetPdf)
-      const cachedPages = getCachedNumPages(nextUnitId)
-      if (cachedPages != null) setNumPages(cachedPages)
+      setNumPages(nextNumPagesAfterSelectionChange(nextUnitId, getCachedNumPages))
       onSwitchTeachingBook?.(bookId, nextUnitId)
     },
     [
