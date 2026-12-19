@@ -157,6 +157,7 @@ import {
 import {
   coveredClassIdsFromInvoices,
   freezePaymentDraftToInvoice,
+  invoiceNumberAlreadyUsed,
   markPaymentInvoicePaid,
   paymentInvoiceToView,
   resolveStudentPaymentInvoices,
@@ -3328,6 +3329,10 @@ export function sendStudentPaymentInvoice(
   }
   const draftRecord = resolveStudentPaymentDraft(student.paymentDraft)
   if (!draftRecord) return { ok: false, error: 'No draft to send.' }
+
+  if (invoiceNumberAlreadyUsed(students, input.number)) {
+    return { ok: false, error: 'That invoice number is already used.' }
+  }
 
   const invoices = resolveStudentPaymentInvoices(student.paymentInvoices)
   const coveredClassIds = coveredClassIdsFromInvoices(invoices)

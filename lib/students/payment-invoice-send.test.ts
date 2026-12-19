@@ -175,6 +175,48 @@ describe('send / mark paid / void', () => {
     })
   })
 
+  it('refuses to send a number that is already on the roster', () => {
+    startStudentPaymentDraft('student-1', { kind: 'month', monthKey: '2026-12' })
+    sendStudentPaymentInvoice('student-1', {
+      number: '001',
+      teacherName: 'Teacher Ricky',
+      teacherEmail: 'ricky@example.com',
+      fxRate: 7.2,
+      fxRateDate: '2026-12-02',
+    })
+    expect(startStudentPaymentDraft('student-1', { kind: 'month', monthKey: '2026-12' })).toEqual({
+      ok: false,
+      error: 'No classes on that month to draft.',
+    })
+
+    const students = getStudents()
+    students.push({
+      ...students[0]!,
+      id: 'student-2',
+      name: 'Parker',
+      paymentDraft: {
+        kind: 'month',
+        monthKey: '2026-12',
+        waivedClassIds: [],
+        updatedAt: '2026-12-02T10:00:00.000Z',
+      },
+      paymentInvoices: [],
+      scheduledClasses: [session('p-1', '2026-12-03T10:00:00.000Z', 'planned')],
+    })
+    saveStudents(students)
+
+    expect(
+      sendStudentPaymentInvoice('student-2', {
+        number: '001',
+        teacherName: 'Teacher Ricky',
+        teacherEmail: 'ricky@example.com',
+        fxRate: 7.2,
+        fxRateDate: '2026-12-02',
+      }),
+    ).toEqual({ ok: false, error: 'That invoice number is already used.' })
+    expect(getStudents().find((row) => row.id === 'student-2')?.paymentInvoices ?? []).toEqual([])
+  })
+
   it('a later rate edit does not change a sent invoice', () => {
     startStudentPaymentDraft('student-1', { kind: 'month', monthKey: '2026-12' })
     sendStudentPaymentInvoice('student-1', {

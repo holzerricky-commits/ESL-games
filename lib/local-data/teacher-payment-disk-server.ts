@@ -9,8 +9,11 @@ import {
   TEACHER_PAYMENT_PROFILE_JSON_PATH,
 } from '@/lib/local-data/student-records-paths'
 import { writeJsonFileAtomic } from '@/lib/local-data/write-json-file-atomic'
+import { readStudentsFromDisk } from '@/lib/local-data/student-records-server'
 import {
   formatInvoiceSequenceNumber,
+  highestIssuedInvoiceSequence,
+  nextInvoiceSequenceNumber,
   normalizeTeacherPaymentProfile,
   type TeacherPaymentProfile,
 } from '@/lib/students/payment-invoice'
@@ -232,34 +235,75 @@ export async function copyTeacherAssetsForInvoice(input: {
 
 type InvoiceSequenceFile = { next: number }
 
+function isMissingFileError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'ENOENT',
+  )
+}
+
 async function readSequenceFile(): Promise<InvoiceSequenceFile> {
   try {
     const raw = await readFile(INVOICE_SEQUENCE_JSON_PATH, 'utf8')
     const parsed = JSON.parse(raw) as { next?: unknown }
-    const next =
-      typeof parsed.next === 'number' && Number.isInteger(parsed.next) && parsed.next >= 1
-        ? parsed.next
-        : 1
-    return { next }
-  } catch {
-    return { next: 1 }
+    if (typeof parsed.next === 'number' && Number.isInteger(parsed.next) && parsed.next >= 1) {
+      return { next: parsed.next }
+    }
+    throw new Error('Invoice sequence file is invalid.')
+  } catch (error) {
+    if (isMissingFileError(error)) return { next: 1 }
+    throw error instanceof Error ? error : new Error('Could not read the invoice sequence.')
   }
+}
+
+async function resolvedNextSequence(): Promise<number> {
+  const current = await readSequenceFile()
+  const highest = highestIssuedInvoiceSequence(await readStudentsFromDisk())
+  return nextInvoiceSequenceNumber(current.next, highest)
 }
 
 /**
  * Allocate the next global invoice number. Never reused, including after a failed save.
  * Single-process mutex via the write queue.
+ * If the sequence file is missing or behind issued invoices, continue after the highest number.
  */
 export async function allocateNextInvoiceNumber(): Promise<string> {
   return enqueueWrite(async () => {
-    const current = await readSequenceFile()
-    const number = formatInvoiceSequenceNumber(current.next)
-    await writeJsonFileAtomic(INVOICE_SEQUENCE_JSON_PATH, { next: current.next + 1 })
+    const next = await resolvedNextSequence()
+    const number = formatInvoiceSequenceNumber(next)
+    await writeJsonFileAtomic(INVOICE_SEQUENCE_JSON_PATH, { next: next + 1 })
     return number
   })
 }
 
 export async function peekNextInvoiceNumber(): Promise<string> {
-  const current = await readSequenceFile()
-  return formatInvoiceSequenceNumber(current.next)
+  return formatInvoiceSequenceNumber(await resolvedNextSequence())
+}
+
+export async function peekNextInvoiceSequence(): Promise<number> {
+  return resolvedNextSequence()
+}
+
+/**
+ * Persist the next sequence value used after a backup restore.
+ * Never rewinds behind an invoice already on the roster.
+ */
+export async function writeInvoiceSequenceNext(next: number): Promise<number> {
+  return enqueueWrite(async () => {
+    const highest = highestIssuedInvoiceSequence(await readStudentsFromDisk())
+    const resolved = nextInvoiceSequenceNumber(next, highest)
+    await writeJsonFileAtomic(INVOICE_SEQUENCE_JSON_PATH, { next: resolved })
+    return resolved
+  })
+}
+
+/** After students are restored, keep the counter ahead of every restored invoice. */
+export async function reconcileInvoiceSequence(): Promise<number> {
+  return enqueueWrite(async () => {
+    const next = await resolvedNextSequence()
+    await writeJsonFileAtomic(INVOICE_SEQUENCE_JSON_PATH, { next })
+    return next
+  })
 }

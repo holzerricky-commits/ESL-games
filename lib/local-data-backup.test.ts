@@ -14,6 +14,17 @@ describe('validateBackupPayload', () => {
     expect(p!.localStorage['esl_students']).toBeNull()
   })
 
+  it('accepts an invoice sequence key', () => {
+    const p = validateBackupPayload({
+      kind: LOCAL_DATA_BACKUP_KIND,
+      version: 1,
+      exportedAt: '2026-12-19T12:00:00.000Z',
+      localStorage: { esl_invoice_sequence: '{"next":6}' },
+    })
+    expect(p).not.toBeNull()
+    expect(p!.localStorage.esl_invoice_sequence).toBe('{"next":6}')
+  })
+
   it('rejects bad keys', () => {
     expect(
       validateBackupPayload({
