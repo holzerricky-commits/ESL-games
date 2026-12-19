@@ -38,6 +38,64 @@ export function formatInvoiceSequenceNumber(seq: number): string {
   return String(seq).padStart(3, '0')
 }
 
+/** Parse a stored invoice number such as "005" into 5. */
+export function parseInvoiceSequenceNumber(number: string): number | null {
+  const trimmed = number.trim()
+  if (!/^\d{3,}$/.test(trimmed)) return null
+  const value = Number(trimmed)
+  if (!Number.isInteger(value) || value < 1) return null
+  return value
+}
+
+/**
+ * Highest invoice number still present on the roster.
+ * Raw numbers count even when the rest of the invoice row is incomplete.
+ */
+export function highestIssuedInvoiceSequence(
+  students: ReadonlyArray<{
+    paymentInvoices?: ReadonlyArray<{ number?: unknown } | null> | null
+  }>,
+): number {
+  let highest = 0
+  for (const student of students) {
+    const invoices = student.paymentInvoices
+    if (!Array.isArray(invoices)) continue
+    for (const invoice of invoices) {
+      const raw = invoice && typeof invoice === 'object' ? invoice.number : null
+      const value = typeof raw === 'string' ? parseInvoiceSequenceNumber(raw) : null
+      if (value !== null && value > highest) highest = value
+    }
+  }
+  return highest
+}
+
+/** Next unused sequence value. Never goes backwards past an issued number. */
+export function nextInvoiceSequenceNumber(storedNext: number, highestIssued: number): number {
+  const stored = Number.isInteger(storedNext) && storedNext >= 1 ? storedNext : 1
+  const floor = Number.isInteger(highestIssued) && highestIssued >= 0 ? highestIssued + 1 : 1
+  return Math.max(stored, floor)
+}
+
+/** True when any student already has this invoice number. */
+export function invoiceNumberAlreadyUsed(
+  students: ReadonlyArray<{
+    paymentInvoices?: ReadonlyArray<{ number?: unknown } | null> | null
+  }>,
+  number: string,
+): boolean {
+  const wanted = number.trim()
+  if (!wanted) return false
+  for (const student of students) {
+    const invoices = student.paymentInvoices
+    if (!Array.isArray(invoices)) continue
+    for (const invoice of invoices) {
+      const raw = invoice && typeof invoice === 'object' ? invoice.number : null
+      if (typeof raw === 'string' && raw.trim() === wanted) return true
+    }
+  }
+  return false
+}
+
 export function isTeacherPaymentProfileComplete(
   profile: TeacherPaymentProfile | null | undefined,
 ): boolean {

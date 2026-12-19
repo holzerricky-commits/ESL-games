@@ -60,6 +60,7 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       lessonVaultRes,
       lessonVaultPicturesRes,
       practiceSheetsRes,
+      invoiceNumberRes,
     ] = await Promise.all([
       fetch('/api/local-data/students', { cache: 'no-store' }),
       fetch('/api/local-data/student-progress', { cache: 'no-store' }),
@@ -72,6 +73,7 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       fetch('/api/local-data/lesson-vault', { cache: 'no-store' }),
       fetch('/api/local-data/lesson-vault/pictures', { cache: 'no-store' }),
       fetch('/api/local-data/practice-sheets', { cache: 'no-store' }),
+      fetch('/api/local-data/invoice-number', { cache: 'no-store' }),
     ])
     if (studentsRes.ok) {
       const data = (await studentsRes.json()) as { students?: unknown[] }
@@ -167,6 +169,12 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
         })
       }
     }
+    if (invoiceNumberRes.ok) {
+      const data = (await invoiceNumberRes.json()) as { sequenceNext?: unknown }
+      if (typeof data.sequenceNext === 'number' && Number.isInteger(data.sequenceNext) && data.sequenceNext >= 1) {
+        payload.localStorage.esl_invoice_sequence = JSON.stringify({ next: data.sequenceNext })
+      }
+    }
   } catch {
     /* keep browser-only snapshot */
   }
@@ -229,6 +237,23 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
     } catch {
       /* ignore */
     }
+  }
+  const invoiceSequenceRaw = payload.localStorage.esl_invoice_sequence
+  try {
+    let next: number | null = null
+    if (invoiceSequenceRaw) {
+      const parsed = JSON.parse(invoiceSequenceRaw) as { next?: unknown }
+      if (typeof parsed.next === 'number' && Number.isInteger(parsed.next) && parsed.next >= 1) {
+        next = parsed.next
+      }
+    }
+    await fetch('/api/local-data/invoice-number', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next !== null ? { next } : {}),
+    })
+  } catch {
+    /* ignore */
   }
   const progressRaw = payload.localStorage.esl_student_progress
   if (progressRaw) {

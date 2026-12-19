@@ -6,7 +6,10 @@ import {
   coveredClassIdsFromInvoices,
   freezePaymentDraftToInvoice,
   formatInvoiceSequenceNumber,
+  highestIssuedInvoiceSequence,
+  invoiceNumberAlreadyUsed,
   isTeacherPaymentProfileComplete,
+  nextInvoiceSequenceNumber,
   markPaymentInvoicePaid,
   paymentInvoiceToView,
   releasedClassIdsAfterVoid,
@@ -301,6 +304,11 @@ describe('roster marker and paste', () => {
   it('pads sequence numbers and requires a complete teacher profile', () => {
     expect(formatInvoiceSequenceNumber(1)).toBe('001')
     expect(formatInvoiceSequenceNumber(12)).toBe('012')
+    expect(highestIssuedInvoiceSequence([{ paymentInvoices: [{ number: '005' }] }])).toBe(5)
+    expect(nextInvoiceSequenceNumber(1, 5)).toBe(6)
+    expect(nextInvoiceSequenceNumber(8, 5)).toBe(8)
+    expect(invoiceNumberAlreadyUsed([{ paymentInvoices: [{ number: '005' }] }], '005')).toBe(true)
+    expect(invoiceNumberAlreadyUsed([{ paymentInvoices: [{ number: '005' }] }], '006')).toBe(false)
     expect(
       isTeacherPaymentProfileComplete({
         name: 'Ricky',
