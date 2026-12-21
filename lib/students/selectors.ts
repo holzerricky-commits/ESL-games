@@ -4866,7 +4866,11 @@ export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: tr
   const todayStart = new Date()
   todayStart.setHours(0, 0, 0, 0)
   const todayStartMs = todayStart.getTime()
-  const horizonMs = todayStartMs + windowDays * 24 * 60 * 60 * 1000
+  // Date walk already looks windowDays+2 student-zone days ahead so a class
+  // whose instant falls on the next teacher day is still considered. The
+  // instant cutoff has to use that same slack, or the last class of a billed
+  // month is dropped when the student is behind the teacher.
+  const horizonMs = todayStartMs + (windowDays + 2) * 24 * 60 * 60 * 1000
   const generatedByStudent = new Map<string, StudentClassSession[]>()
   const exceptions = getWeeklySlotExceptions()
 

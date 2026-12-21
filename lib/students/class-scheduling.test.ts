@@ -90,7 +90,9 @@ import {
 } from '@/lib/students/selectors'
 import type { BookLibraryPayload } from '@/lib/books/types'
 import { saveUnitPage } from '@/lib/books/progress'
-import { wallClockInZone } from '@/lib/schedule/zoned-time'
+import { daysAheadToCover } from '@/lib/schedule/month-view-layout'
+import { isoFromZonedWallClock, wallClockInZone } from '@/lib/schedule/zoned-time'
+import { endOfBillingMonthDate, listPaymentDraftCandidateClassIds } from '@/lib/students/payment-draft'
 import type { StudentClassSession, StudentRecord } from '@/lib/types'
 class LocalStorageMock {
   private map = new Map<string, string>()
@@ -482,6 +484,67 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(secondPass.length).toBe(firstPass.length)
     const ids = secondPass.map((row) => row.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('keeps the last student-zone class of a billed month when that instant is the next teacher day', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-26T04:00:00.000Z'))
+    try {
+      saveStudents([
+        seedStudent({
+          id: 'student-ny',
+          name: 'Nora',
+          timeZone: 'America/New_York',
+        }),
+      ])
+      saveTeacherWeeklyScheduleConfig({
+        workingDays: [0, 1, 2, 3, 4, 5, 6],
+        startMinute: 0,
+        endMinute: 24 * 60,
+        slotMinutes: 30,
+        slotTimesAnchoredToStudentTz: true,
+      })
+
+      const lastDecemberIso = isoFromZonedWallClock({
+        timeZone: 'America/New_York',
+        ymd: '2026-12-31',
+        startMinute: 20 * 60,
+      })
+      expect(lastDecemberIso).toBeTruthy()
+      const lastDecemberDevice = new Date(lastDecemberIso!)
+      const slot = upsertWeeklySlotAssignment({
+        dayOfWeek: lastDecemberDevice.getDay(),
+        startMinute: lastDecemberDevice.getHours() * 60 + lastDecemberDevice.getMinutes(),
+        durationMinutes: 30,
+        studentId: 'student-ny',
+        allowOutsideTeachingAvailability: true,
+      })
+      expect(slot.ok).toBe(true)
+      if (!slot.ok) return
+
+      const end = endOfBillingMonthDate('2026-12')
+      expect(end).toBeTruthy()
+      generateScheduledClassesWindow(daysAheadToCover(end!))
+
+      const sessions = getStudentScheduledClasses('student-ny').filter(
+        (row) => row.sourceSlotId === slot.assignment.id && row.status !== 'cancelled',
+      )
+      const last = sessions.find(
+        (row) => wallClockInZone(row.scheduledFor, 'America/New_York')?.dateKey === '2026-12-31',
+      )
+      const candidates = listPaymentDraftCandidateClassIds({
+        kind: 'month',
+        monthKey: '2026-12',
+        onParentInvoices: true,
+        timeZone: 'America/New_York',
+        classes: getStudentScheduledClasses('student-ny'),
+      })
+
+      expect(last).toBeTruthy()
+      expect(candidates).toContain(last?.id)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('removes weekly slots when a student is deleted', () => {
