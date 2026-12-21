@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import { readLessonVaultFromDisk } from '@/lib/lesson-vault/disk-server'
 import {
   localPictureCardIds,
@@ -19,6 +20,8 @@ export const runtime = 'nodejs'
 
 /** Every vault picture still used by a card, as data URLs (for the JSON backup). */
 export async function GET() {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const { byStudent } = await readLessonVaultFromDisk()
     const out: LessonVaultPicturesBackup['byStudent'] = {}
@@ -40,7 +43,7 @@ export async function GET() {
       }
       if (Object.keys(pictures).length > 0) out[studentId] = pictures
     }
-    return NextResponse.json({ ok: true, byStudent: out })
+    return jsonWithDurableDisk({ ok: true, byStudent: out })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Unknown error'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
@@ -49,6 +52,8 @@ export async function GET() {
 
 /** Restores one student's vault pictures from the backup. */
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   let body: unknown
   try {
     body = await req.json()
@@ -77,5 +82,5 @@ export async function POST(req: NextRequest) {
       /* skip this picture */
     }
   }
-  return NextResponse.json({ ok: true, written })
+  return jsonWithDurableDisk({ ok: true, written })
 }

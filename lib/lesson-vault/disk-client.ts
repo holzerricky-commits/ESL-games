@@ -1,5 +1,6 @@
 'use client'
 
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   seedVaultCardsFromInteractiveVocab,
   type SeedInteractiveVocabInput,
@@ -63,10 +64,7 @@ async function persistPayloadToDisk(payload: LessonVaultDiskPayload): Promise<vo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: LessonVaultDiskPayload, onError?: (message: string) => void): void {
@@ -101,8 +99,9 @@ export async function hydrateLessonVaultFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/lesson-vault', { cache: 'no-store' })
-      if (!res.ok) return false
-      cache = normalizeLessonVaultDiskPayload(await res.json())
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
+      cache = normalizeLessonVaultDiskPayload(body)
       hydrated = true
       notify()
       return true

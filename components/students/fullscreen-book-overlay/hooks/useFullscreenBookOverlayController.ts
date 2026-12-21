@@ -1370,6 +1370,7 @@ export function useFullscreenBookOverlayController(props: FullscreenBookOverlayP
     spreadOuterW: readerSpreadOuterBox?.widthPx ?? 0,
     spreadOuterH: readerSpreadOuterBox?.heightPx ?? 0,
     pageNumber,
+    doubleClickResetEnabled: effectiveAnnotationMode === 'select',
   })
 
   const effectiveSpreadScreenScale =

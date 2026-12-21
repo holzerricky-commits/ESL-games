@@ -23,6 +23,7 @@ import {
 import { loadNgramIndex } from '@/lib/writing-assist/ngram-index'
 import { loadLearnedWords, rememberLearnedWord } from '@/lib/writing-assist/learned-words'
 import { loadWritingAssistEnabled } from '@/lib/writing-assist/writing-assist-prefs'
+import { useNextWordSuggestions } from '@/lib/writing-assist/suggestion-style'
 
 const GHOST_DEBOUNCE_MS = 60
 
@@ -62,6 +63,7 @@ export function WritingAssistProvider({
   const [ready, setReady] = useState(false)
   const [engine, setEngine] = useState<SpellEngine | null>(null)
   const [enabled] = useState(() => loadWritingAssistEnabled())
+  const nextWordEnabled = useNextWordSuggestions()
   const [learnedWords, setLearnedWords] = useState<Set<string>>(() => loadLearnedWords())
   const sessionTokensRef = useRef<string[]>([])
   const [sessionBigrams, setSessionBigrams] = useState<Map<string, string[]>>(() => new Map())
@@ -156,7 +158,13 @@ export function WritingAssistProvider({
       const prev2 = getSecondPreviousWord(text, caret)
       setGhostPartial(partial)
 
-      if (partial.length < GHOST_MIN_PARTIAL_LENGTH) {
+      // Next-word mode: right after a space (or with 1 letter typed), predict from the previous word.
+      const belowPrefixMinimum = partial.length < GHOST_MIN_PARTIAL_LENGTH
+      const afterSpace = partial.length > 0 || text[caret - 1] === ' '
+      const endsSentence = /[.!?]\s*$/.test(text.slice(0, caret - partial.length))
+      const nextWordMode = nextWordEnabled && belowPrefixMinimum && Boolean(prev) && afterSpace && !endsSentence
+
+      if (belowPrefixMinimum && !nextWordMode) {
         setGhostCandidates([])
         setGhostIndex(0)
         return
@@ -167,12 +175,13 @@ export function WritingAssistProvider({
         ngramIndex,
         text,
         caret,
+        allowNextWord: nextWordMode,
       })
       const withSuffix = hits.filter((h) => h.suffix.length > 0)
       setGhostCandidates(withSuffix)
       setGhostIndex(0)
     },
-    [enabled, ready, sessionBigrams, lessonWords, engine, ngramIndex],
+    [enabled, nextWordEnabled, ready, sessionBigrams, lessonWords, engine, ngramIndex],
   )
 
   const flushGhostFromText = useCallback(

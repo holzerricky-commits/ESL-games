@@ -669,6 +669,98 @@
   line-height: 1.35;
 }
 
+.welcome-class-deck {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.7rem, 1.4cqw, 1rem);
+  margin-top: clamp(0.7rem, 1.4cqw, 1rem);
+  max-width: min(100%, 560px);
+}
+
+.welcome-class-deck-heading {
+  margin: 0 0 0.3em;
+  color: #8f8f94;
+  font-size: clamp(10px, 1cqw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.welcome-class-deck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-class-deck-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2em 0.65em;
+  width: 100%;
+  margin: 0;
+  padding: 0.3em 0.5em;
+  border: 0;
+  border-radius: 0.4em;
+  background: transparent;
+  color: #e4e4e7;
+  font: inherit;
+  font-size: clamp(12px, 1.3cqw, 17px);
+  line-height: 1.35;
+  text-align: left;
+}
+
+.welcome-class-deck-row--link {
+  cursor: pointer;
+}
+
+.welcome-class-deck-row--link::after {
+  content: '\203A';
+  margin-left: auto;
+  color: #8e8e93;
+  font-weight: 700;
+}
+
+.welcome-class-deck-row--link:hover::after,
+.welcome-class-deck-row--link:focus-visible::after {
+  color: #e4e4e7;
+}
+
+.welcome-class-deck-row--link:hover,
+.welcome-class-deck-row--link:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.welcome-class-deck-label {
+  font-weight: 600;
+}
+
+.welcome-class-deck-detail {
+  color: #b8b8bb;
+  font-size: 0.88em;
+}
+
+.welcome-class-deck-tag {
+  padding: 0.05em 0.5em;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: #b8b8bb;
+  font-size: 0.75em;
+}
+
+.welcome-class-deck-more,
+.welcome-class-deck-recap {
+  margin: 0;
+  padding: 0.2em 0.5em;
+  color: #b8b8bb;
+  font-size: clamp(11px, 1.15cqw, 15px);
+  line-height: 1.35;
+}
+
 .welcome-class-lesson {
   display: flex;
   flex-direction: row;

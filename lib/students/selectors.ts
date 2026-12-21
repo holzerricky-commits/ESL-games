@@ -33,6 +33,33 @@ import {
 import { createInitialProgressRecord, reconcileProgressWithCatalog } from '@/lib/students/progression'
 import { generateStudentId, normalizeStudentKey } from '@/lib/students/identity'
 import { sanitizePrepTimeBlocks, type ClassPrepTimeBlock } from '@/lib/students/class-prep-outline'
+import { canRemoveAddedHomeworkItem } from '@/lib/students/class-card-plan'
+import { buildClassNumberMap } from '@/lib/students/class-card-presentation'
+import {
+  createClassPlanItemId,
+  mergePrepBlocksIntoPlanItems,
+  projectPlanItemsToPrepTimeBlocks,
+  resolveSessionPlanFields,
+  sanitizeClassPlanItems,
+  type ClassPlanItem,
+} from '@/lib/students/class-plan-item'
+import { applyPlanItemOutcomes, type EndOfClassPlanOutcome } from '@/lib/students/class-end-review'
+import { getHomeworkStore } from '@/lib/local-data/homework-disk-client'
+import {
+  isHomeworkPolicy,
+  sanitizeHomeworkOutcome,
+  type HomeworkAssignment,
+  type HomeworkOutcome,
+  type HomeworkPolicy,
+  type HomeworkReviewQueueState,
+} from '@/lib/students/homework'
+import {
+  placeHomeworkReviewRows,
+  queueAfterOutlineRemoval,
+  queueAfterPlanReview,
+  sanitizeHomeworkReviewQueue,
+} from '@/lib/students/homework-review'
+import { reclaimUnfinishedCarriedPlanItems, settlePlanCarryOver } from '@/lib/students/class-plan-carry'
 import { hasPrepExtras, sanitizeClassPrepExtras, type ClassPrepExtrasPayload } from '@/lib/students/class-prep-extras'
 import { sanitizeClassroomHomeGoals, type ClassroomHomeGoals } from '@/lib/students/classroom-home-goals'
 import { sanitizeWelcomePrep } from '@/lib/students/learning-vault-view'
@@ -830,7 +857,16 @@ function sanitizeClassSession(raw: Partial<StudentClassSession> | null | undefin
     vocabularyReviewPlan: sanitizeVocabularyReviewPlan(raw.vocabularyReviewPlan),
     practiceItems: sanitizePracticeItems(raw.practiceItems),
     teacherNotes: typeof raw.teacherNotes === 'string' && raw.teacherNotes.trim() ? raw.teacherNotes.trim() : undefined,
-    prepTimeBlocks: sanitizePrepTimeBlocks(raw.prepTimeBlocks),
+    ...(() => {
+      const plan = resolveSessionPlanFields({
+        planItems: raw.planItems,
+        prepTimeBlocks: raw.prepTimeBlocks,
+      })
+      return {
+        planItems: plan.planItems,
+        prepTimeBlocks: plan.prepTimeBlocks,
+      }
+    })(),
     prepOutlineSummary:
       typeof raw.prepOutlineSummary === 'string' && raw.prepOutlineSummary.trim()
         ? raw.prepOutlineSummary.trim()
@@ -855,6 +891,8 @@ function sanitizeClassSession(raw: Partial<StudentClassSession> | null | undefin
     classStartedAt: optionalIsoString(raw.classStartedAt),
     extendedMinutesTotal: sanitizeExtendedMinutesTotal(raw.extendedMinutesTotal),
     classEndedAt: optionalIsoString(raw.classEndedAt),
+    planReviewCompletedAt: optionalIsoString(raw.planReviewCompletedAt),
+    homeworkOutcome: sanitizeHomeworkOutcome(raw.homeworkOutcome),
     classEndNote: sanitizeClassEndNote(raw.classEndNote),
     sessionNote: sanitizeSessionNote(raw.sessionNote),
     postClassRecapPromptDismissed: raw.postClassRecapPromptDismissed === true ? true : undefined,
@@ -2098,8 +2136,15 @@ export function rescheduleSingleClassOccurrence(
       .map((row) => sanitizeClassSession(row))
       .filter((row): row is StudentClassSession => !!row),
   )
+  const placed = placedHomeworkReviews(student.id, nextSessions, student.pendingPlanCarryOver, student.homeworkReviewQueue)
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
 
-  saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+  saveStudent({
+    ...queued,
+    scheduledClasses: placed.sessions,
+    ...(placed.pending ? { pendingPlanCarryOver: placed.pending } : {}),
+    updatedAt: nowIso,
+  })
   notifyStudentLocalDataChanged(studentId)
   return { ok: true }
 }
@@ -2284,15 +2329,22 @@ export function updateOneOffClassSession(
       .map((row) => sanitizeClassSession(row))
       .filter((row): row is StudentClassSession => !!row),
   )
+  const placed = placedHomeworkReviews(student.id, nextSessions, student.pendingPlanCarryOver, student.homeworkReviewQueue)
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
 
-  saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+  saveStudent({
+    ...queued,
+    scheduledClasses: placed.sessions,
+    ...(placed.pending ? { pendingPlanCarryOver: placed.pending } : {}),
+    updatedAt: nowIso,
+  })
   notifyStudentLocalDataChanged(studentId)
   return { ok: true }
 }
 
 /** Restore planned vs prepared after leaving live without completing. */
 function statusAfterLeavingLive(session: StudentClassSession): 'planned' | 'prepared' {
-  const hasOutline = Boolean(session.prepTimeBlocks?.length)
+  const hasOutline = Boolean(session.planItems?.length || session.prepTimeBlocks?.length)
   const hasPrepContent =
     hasOutline || Boolean(session.prepNotes?.trim()) || hasPrepExtras(session) || Boolean(session.prepOutlineSummary?.trim())
   return hasPrepContent ? 'prepared' : 'planned'
@@ -2488,13 +2540,18 @@ export function cancelClassOccurrence(
     const occurrenceDate = occurrenceDateKeyForSession(session, studentId)
     const wasLive = session.status === 'in_progress'
     const nowIso = new Date().toISOString()
+    const reclaimed = reclaimUnfinishedCarriedPlanItems({
+      session,
+      sessions: student.scheduledClasses ?? [],
+      pending: student.pendingPlanCarryOver,
+    })
 
     const nextSessions = sortClassesByDate(
       (student.scheduledClasses ?? [])
         .map((row) => {
           if (row.id !== sessionId) return row
           return {
-            ...row,
+            ...reclaimed.session,
             status: 'cancelled' as const,
             ...(wasLive
               ? {
@@ -2509,8 +2566,15 @@ export function cancelClassOccurrence(
         .map((row) => sanitizeClassSession(row))
         .filter((row): row is StudentClassSession => !!row),
     )
+    const placed = placedHomeworkReviews(student.id, nextSessions, reclaimed.pending, student.homeworkReviewQueue)
+    const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
 
-    saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+    saveStudent({
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
+      updatedAt: nowIso,
+    })
 
     if (slotId && occurrenceDate) {
       upsertWeeklySlotException({
@@ -2554,6 +2618,11 @@ export function eraseClassOccurrence(
     const slotId = session.sourceSlotId?.trim()
     const occurrenceDate = occurrenceDateKeyForSession(session, studentId)
     const nowIso = new Date().toISOString()
+    const reclaimed = reclaimUnfinishedCarriedPlanItems({
+      session,
+      sessions: student.scheduledClasses ?? [],
+      pending: student.pendingPlanCarryOver,
+    })
 
     const nextSessions = sortClassesByDate(
       (student.scheduledClasses ?? [])
@@ -2561,8 +2630,15 @@ export function eraseClassOccurrence(
         .map((row) => sanitizeClassSession(row))
         .filter((row): row is StudentClassSession => !!row),
     )
+    const placed = placedHomeworkReviews(student.id, nextSessions, reclaimed.pending, student.homeworkReviewQueue)
+    const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
 
-    saveStudent({ ...student, scheduledClasses: nextSessions, updatedAt: nowIso })
+    saveStudent({
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
+      updatedAt: nowIso,
+    })
 
     if (slotId && occurrenceDate) {
       upsertWeeklySlotException({
@@ -2670,17 +2746,27 @@ export function removeStudentFromCalendar(studentId: string): {
   if (!student) return { ok: false, error: 'Student not found.' }
 
   let cancelledSessions = 0
+  const closingIds = new Set(
+    (student.scheduledClasses ?? [])
+      .filter(
+        (session) =>
+          session.status === 'planned' || session.status === 'prepared' || session.status === 'in_progress',
+      )
+      .map((session) => session.id),
+  )
+  let pendingPlanCarryOver = student.pendingPlanCarryOver
   const nextSessions = (student.scheduledClasses ?? []).map((session) => {
-    if (
-      session.status !== 'planned' &&
-      session.status !== 'prepared' &&
-      session.status !== 'in_progress'
-    ) {
-      return session
-    }
+    if (!closingIds.has(session.id)) return session
     cancelledSessions += 1
+    const reclaimed = reclaimUnfinishedCarriedPlanItems({
+      session,
+      sessions: student.scheduledClasses ?? [],
+      pending: pendingPlanCarryOver,
+      closingSessionIds: closingIds,
+    })
+    pendingPlanCarryOver = reclaimed.pending
     return {
-      ...session,
+      ...reclaimed.session,
       status: 'cancelled' as const,
       updatedAt: nowIso,
       classStartedAt: undefined,
@@ -2689,11 +2775,15 @@ export function removeStudentFromCalendar(studentId: string): {
   })
 
   if (cancelledSessions > 0) {
+    const sanitized = sortClassesByDate(
+      nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+    )
+    const placed = placedHomeworkReviews(student.id, sanitized, pendingPlanCarryOver, student.homeworkReviewQueue)
+    const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
     saveStudent({
-      ...student,
-      scheduledClasses: sortClassesByDate(
-        nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
-      ),
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
       updatedAt: nowIso,
     })
   }
@@ -2725,19 +2815,28 @@ export function resetTeacherCalendar(): {
   let cancelledSessions = 0
   const students = getStudents()
   for (const student of students) {
-    let changed = false
+    const closingIds = new Set(
+      (student.scheduledClasses ?? [])
+        .filter(
+          (session) =>
+            session.status === 'planned' || session.status === 'prepared' || session.status === 'in_progress',
+        )
+        .map((session) => session.id),
+    )
+    if (closingIds.size === 0) continue
+    cancelledSessions += closingIds.size
+    let pendingPlanCarryOver = student.pendingPlanCarryOver
     const nextSessions = (student.scheduledClasses ?? []).map((session) => {
-      if (
-        session.status !== 'planned' &&
-        session.status !== 'prepared' &&
-        session.status !== 'in_progress'
-      ) {
-        return session
-      }
-      changed = true
-      cancelledSessions += 1
+      if (!closingIds.has(session.id)) return session
+      const reclaimed = reclaimUnfinishedCarriedPlanItems({
+        session,
+        sessions: student.scheduledClasses ?? [],
+        pending: pendingPlanCarryOver,
+        closingSessionIds: closingIds,
+      })
+      pendingPlanCarryOver = reclaimed.pending
       return {
-        ...session,
+        ...reclaimed.session,
         status: 'cancelled' as const,
         updatedAt: nowIso,
         // Clear live markers so nothing looks mid-class after reset
@@ -2745,12 +2844,15 @@ export function resetTeacherCalendar(): {
         classEndedAt: undefined,
       }
     })
-    if (!changed) continue
+    const sanitized = sortClassesByDate(
+      nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
+    )
+    const placed = placedHomeworkReviews(student.id, sanitized, pendingPlanCarryOver, student.homeworkReviewQueue)
+    const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
     saveStudent({
-      ...student,
-      scheduledClasses: sortClassesByDate(
-        nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
-      ),
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
       updatedAt: nowIso,
     })
     notifyStudentLocalDataChanged(student.id)
@@ -4854,12 +4956,54 @@ export function getLastStoppedCarryLine(
   return `Last time: Page ${pageLabel} (last reader session)`
 }
 
+function drainPendingPlanCarryOver(): void {
+  for (const student of getStudents()) {
+    if (!student.pendingPlanCarryOver?.length) continue
+    const before = student.scheduledClasses ?? []
+    const settled = settlePlanCarryOver({
+      sessions: before,
+      pending: student.pendingPlanCarryOver,
+    })
+    const sessionsChanged =
+      settled.sessions.length !== before.length ||
+      settled.sessions.some((session, index) => session !== before[index])
+    const pendingChanged = (settled.pending?.length ?? 0) !== student.pendingPlanCarryOver.length
+    if (!sessionsChanged && !pendingChanged) continue
+    saveStudent({
+      ...student,
+      scheduledClasses: settled.sessions,
+      pendingPlanCarryOver: settled.pending,
+      updatedAt: new Date().toISOString(),
+    })
+  }
+}
+
+function drainHomeworkReviewPlacement(): void {
+  if (typeof window === 'undefined') return
+  for (const student of getStudents()) {
+    const before = student.scheduledClasses ?? []
+    const placed = placedHomeworkReviews(student.id, before, student.pendingPlanCarryOver, student.homeworkReviewQueue)
+    if (placed.sessions === before) continue
+    const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
+    saveStudent({
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
+      updatedAt: new Date().toISOString(),
+    })
+  }
+}
+
 export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: true } {
   if (typeof window === 'undefined') return { ok: true }
   ensureWeeklySlotsAnchoredToStudentTz()
   const windowDays = Math.max(1, Math.min(CLASS_GENERATION_MAX_DAYS, Math.floor(daysAhead || 30)))
   const assignments = getWeeklySlotAssignments()
-  if (assignments.length === 0) return { ok: true }
+  if (assignments.length === 0) {
+    drainPendingPlanCarryOver()
+    drainHomeworkReviewPlacement()
+    return { ok: true }
+  }
 
   const students = getActiveStudents()
   const studentsById = new Map(students.map((row) => [row.id, row]))
@@ -4928,22 +5072,30 @@ export function generateScheduledClassesWindow(daysAhead: number = 30): { ok: tr
     }
   }
 
-  if (generatedByStudent.size === 0) return { ok: true }
-  for (const [studentId, generated] of generatedByStudent.entries()) {
-    const idx = students.findIndex((row) => row.id === studentId)
-    if (idx < 0) continue
-    const current = students[idx]
-    const merged = sortClassesByDate(
-      [...(current.scheduledClasses ?? []), ...generated]
-        .map((session) => sanitizeClassSession(session))
-        .filter((session): session is StudentClassSession => !!session),
-    )
-    saveStudent({
-      ...current,
-      scheduledClasses: merged,
-      updatedAt: new Date().toISOString(),
-    })
+  if (generatedByStudent.size > 0) {
+    for (const [studentId, generated] of generatedByStudent.entries()) {
+      const idx = students.findIndex((row) => row.id === studentId)
+      if (idx < 0) continue
+      const current = students[idx]
+      const merged = sortClassesByDate(
+        [...(current.scheduledClasses ?? []), ...generated]
+          .map((session) => sanitizeClassSession(session))
+          .filter((session): session is StudentClassSession => !!session),
+      )
+      const settled = settlePlanCarryOver({
+        sessions: merged,
+        pending: current.pendingPlanCarryOver,
+      })
+      saveStudent({
+        ...current,
+        scheduledClasses: settled.sessions,
+        pendingPlanCarryOver: settled.pending,
+        updatedAt: new Date().toISOString(),
+      })
+    }
   }
+  drainPendingPlanCarryOver()
+  drainHomeworkReviewPlacement()
   return { ok: true }
 }
 
@@ -5680,12 +5832,20 @@ export function upsertStudentClassSession(
     updatedAt: nowIso,
   }
   const nextSessions = sortClassesByDate([...(student.scheduledClasses ?? []), session])
+  const settled = settlePlanCarryOver({
+    sessions: nextSessions,
+    pending: student.pendingPlanCarryOver,
+  })
+  const placed = placedHomeworkReviews(student.id, settled.sessions, settled.pending, student.homeworkReviewQueue)
+  const savedSession = placed.sessions.find((row) => row.id === sessionId) ?? session
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
   saveStudent({
-    ...student,
-    scheduledClasses: nextSessions,
+    ...queued,
+    scheduledClasses: placed.sessions,
+    pendingPlanCarryOver: placed.pending,
     updatedAt: nowIso,
   })
-  return { ok: true, session }
+  return { ok: true, session: savedSession }
 }
 
 /** Ends any other live class for this student so a new one can start (e.g. forgot to tap End on the map). */
@@ -6127,30 +6287,49 @@ export function reconcileMissedClassSessions(nowMs: number = Date.now()): {
   const nowIso = new Date(nowMs).toISOString()
 
   for (const row of getActiveStudents()) {
-    let changed = false
-    const nextSessions = (row.scheduledClasses ?? []).map((raw) => {
+    const scheduled = row.scheduledClasses ?? []
+    const sanitizedSessions = scheduled
+      .map((raw) => sanitizeClassSession(raw))
+      .filter((session): session is StudentClassSession => !!session)
+    const closingIds = new Set(
+      sanitizedSessions.filter((session) => isSessionDueForMissed(session, nowMs)).map((session) => session.id),
+    )
+    if (closingIds.size === 0) continue
+    let pendingPlanCarryOver = row.pendingPlanCarryOver
+    const nextSessions = scheduled.map((raw) => {
       const session = sanitizeClassSession(raw)
       if (!session) return raw
-      if (!isSessionDueForMissed(session, nowMs)) return session
-      changed = true
+      if (!closingIds.has(session.id)) return session
+      const reclaimed = reclaimUnfinishedCarriedPlanItems({
+        session,
+        sessions: sanitizedSessions,
+        pending: pendingPlanCarryOver,
+        closingSessionIds: closingIds,
+      })
+      pendingPlanCarryOver = reclaimed.pending
       missed.push({
         studentId: row.id,
         studentName: row.name.trim() || 'Student',
         sessionId: session.id,
       })
       return {
-        ...session,
+        ...reclaimed.session,
         status: 'missed' as const,
         classStartedAt: undefined,
         updatedAt: nowIso,
       }
     })
-
-    if (!changed) continue
     const sanitized = sortClassesByDate(
       nextSessions.map((s) => sanitizeClassSession(s)).filter((s): s is StudentClassSession => !!s),
     )
-    saveStudent({ ...row, scheduledClasses: sanitized, updatedAt: nowIso })
+    const placed = placedHomeworkReviews(row.id, sanitized, pendingPlanCarryOver, row.homeworkReviewQueue)
+    const queued = applyHomeworkReviewQueue(row, placed.homeworkReviewQueue)
+    saveStudent({
+      ...queued,
+      scheduledClasses: placed.sessions,
+      pendingPlanCarryOver: placed.pending,
+      updatedAt: nowIso,
+    })
     notifyStudentLocalDataChanged(row.id)
   }
 
@@ -6321,6 +6500,21 @@ export type EndStudentClassSessionInput = {
   bookmarkAtEnd?: { bookId: string; pdfPage: number; unitId?: string }
   /** Auto reading-check wrap line for teacher glance / past classes. */
   readingCheckWrapLine?: string
+  /**
+   * True only after the teacher saved the end-of-class plan review and is finishing the class.
+   * Hard auto-end and other completions omit this.
+   */
+  planReviewCompleted?: boolean
+  /**
+   * Set only when the teacher finishes from the END CLASS dialog.
+   * Hard auto-end omits this. Absence stays "not recorded".
+   */
+  homeworkOutcome?: HomeworkOutcome
+  /**
+   * Lasting policy, only when the teacher changed it.
+   * Omit to leave a missing policy missing.
+   */
+  homeworkPolicy?: HomeworkPolicy
 }
 
 /** Prefer bookmark unit; else first assigned unit ref for that book (reader needs a unit id). */
@@ -6332,6 +6526,62 @@ function resolveCurriculumUnitIdForBookmark(
   if (fromBookmark) return fromBookmark
   const match = student.assignedUnitRefs?.find((r) => r.bookId === bookmark.bookId)
   return match?.unitId?.trim() ?? null
+}
+
+/**
+ * Save teacher-confirmed plan outcomes on the live session.
+ * Leaves the session `in_progress`. Does not write content progress.
+ */
+export function saveClassPlanItemOutcomes(
+  studentId: string,
+  sessionId: string,
+  outcomes: readonly EndOfClassPlanOutcome[],
+): { ok: true } | { ok: false; error: string } {
+  const students = getStudents()
+  const idx = students.findIndex((row) => row.id === studentId)
+  if (idx < 0) return { ok: false, error: 'Student not found.' }
+  const student = students[idx]
+  const sessions = student.scheduledClasses ?? []
+  const target = sessions.find((session) => session.id === sessionId)
+  if (!target) return { ok: false, error: 'Class session not found.' }
+  if (target.status !== 'in_progress') {
+    return { ok: false, error: 'This class is not in progress.' }
+  }
+
+  const current = resolveSessionPlanFields({
+    planItems: target.planItems,
+    prepTimeBlocks: target.prepTimeBlocks,
+  })
+  const applied = applyPlanItemOutcomes(current.planItems ?? [], outcomes)
+  if (!applied.ok) return applied
+
+  const nowIso = new Date().toISOString()
+  const planItems = applied.items.length > 0 ? applied.items : undefined
+  const prepTimeBlocks = projectPlanItemsToPrepTimeBlocks(applied.items)
+  const sanitizedTarget = sanitizeClassSession({
+    ...target,
+    planItems,
+    prepTimeBlocks: prepTimeBlocks?.length ? prepTimeBlocks : undefined,
+    status: target.status,
+    updatedAt: nowIso,
+  })
+  if (!sanitizedTarget || sanitizedTarget.status !== 'in_progress') {
+    return { ok: false, error: 'Could not save the class plan.' }
+  }
+
+  const nextSessions = sessions.map((session) => (session.id === sessionId ? sanitizedTarget : session))
+  try {
+    saveStudent({
+      ...student,
+      scheduledClasses: nextSessions,
+      updatedAt: nowIso,
+    })
+  } catch (error) {
+    const message = error instanceof Error && error.message.trim() ? error.message : 'Could not save the class plan.'
+    return { ok: false, error: message }
+  }
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true }
 }
 
 /** Ends live teaching: `completed` + `classEndedAt`, optional recap note and bookmark. */
@@ -6354,6 +6604,16 @@ export function endStudentClassSession(
   const classEndNote = sanitizeClassEndNote(input?.classEndNote)
   const sessionNote = sanitizeSessionNote(input?.sessionNote)
   const readingCheckWrapLine = sanitizeReadingCheckWrapLine(input?.readingCheckWrapLine)
+  const reviewCompleted = input?.planReviewCompleted === true
+  let homeworkOutcome: HomeworkOutcome | undefined
+  if (input?.homeworkOutcome !== undefined) {
+    const parsed = sanitizeHomeworkOutcome(input.homeworkOutcome)
+    if (!parsed) return { ok: false, error: 'That homework choice is not available.' }
+    homeworkOutcome = parsed
+  }
+  if (input?.homeworkPolicy !== undefined && !isHomeworkPolicy(input.homeworkPolicy)) {
+    return { ok: false, error: 'That homework policy is not available.' }
+  }
   const bookmarkSanitized =
     input?.bookmarkAtEnd !== undefined && input.bookmarkAtEnd !== null
       ? sanitizeBookmarkAtEnd(input.bookmarkAtEnd)
@@ -6365,6 +6625,8 @@ export function endStudentClassSession(
       ...session,
       status: 'completed' as const,
       classEndedAt: nowIso,
+      ...(reviewCompleted ? { planReviewCompletedAt: nowIso } : {}),
+      ...(homeworkOutcome ? { homeworkOutcome } : {}),
       classEndNote,
       sessionNote,
       ...(readingCheckWrapLine ? { readingCheckWrapLine } : {}),
@@ -6372,9 +6634,30 @@ export function endStudentClassSession(
       updatedAt: nowIso,
     }
   })
-  const sanitized = nextSessions
+  let sanitized = nextSessions
     .map((row) => sanitizeClassSession(row))
     .filter((row): row is StudentClassSession => !!row)
+  let pendingPlanCarryOver = student.pendingPlanCarryOver
+  if (reviewCompleted) {
+    const settled = settlePlanCarryOver({
+      sessions: sanitized,
+      pending: student.pendingPlanCarryOver,
+      reviewSourceId: classId,
+    })
+    sanitized = settled.sessions
+      .map((row) => sanitizeClassSession(row))
+      .filter((row): row is StudentClassSession => !!row)
+    pendingPlanCarryOver = settled.pending
+  }
+
+  let reviewQueue = sanitizeHomeworkReviewQueue(student.homeworkReviewQueue)
+  if (reviewCompleted) {
+    const source = sanitized.find((row) => row.id === classId)
+    reviewQueue = queueAfterPlanReview(reviewQueue, source?.planItems ?? [], readHomeworkAssignments(studentId))
+  }
+  const placed = placedHomeworkReviews(studentId, sanitized, pendingPlanCarryOver, reviewQueue)
+  sanitized = placed.sessions
+  pendingPlanCarryOver = placed.pending
 
   let nextCurriculumHistory = [...(student.curriculumHistory ?? [])]
   if (bookmarkSanitized) {
@@ -6393,10 +6676,13 @@ export function endStudentClassSession(
   }
 
   const clearFirstClassWelcome = Boolean(student.firstClassWelcome)
+  const queuedStudent = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
   saveStudent({
-    ...student,
+    ...queuedStudent,
     scheduledClasses: sortClassesByDate(sanitized),
     curriculumHistory: nextCurriculumHistory,
+    pendingPlanCarryOver,
+    ...(input?.homeworkPolicy !== undefined ? { homeworkPolicy: input.homeworkPolicy } : {}),
     ...(clearFirstClassWelcome ? { firstClassWelcome: undefined } : {}),
     updatedAt: nowIso,
   })
@@ -6414,16 +6700,35 @@ export function transitionStudentClassStatus(
   if (idx < 0) return { ok: false, error: 'Student not found.' }
   const student = students[idx]
   const nowIso = new Date().toISOString()
+  const nextStatus = normalizeClassStatus(status)
   let found = false
+  let pendingPlanCarryOver = student.pendingPlanCarryOver
   const nextSessions: StudentClassSession[] = (student.scheduledClasses ?? []).map((session) => {
     if (session.id !== classId) return session
     found = true
-    return { ...session, status: normalizeClassStatus(status), updatedAt: nowIso }
+    if (nextStatus !== 'cancelled') {
+      return { ...session, status: nextStatus, updatedAt: nowIso }
+    }
+    const reclaimed = reclaimUnfinishedCarriedPlanItems({
+      session,
+      sessions: student.scheduledClasses ?? [],
+      pending: pendingPlanCarryOver,
+    })
+    pendingPlanCarryOver = reclaimed.pending
+    return { ...reclaimed.session, status: nextStatus, updatedAt: nowIso }
   })
   if (!found) return { ok: false, error: 'Class session not found.' }
+  const placed = placedHomeworkReviews(
+    student.id,
+    nextSessions,
+    nextStatus === 'cancelled' ? pendingPlanCarryOver : student.pendingPlanCarryOver,
+    student.homeworkReviewQueue,
+  )
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
   saveStudent({
-    ...student,
-    scheduledClasses: nextSessions,
+    ...queued,
+    scheduledClasses: placed.sessions,
+    ...(nextStatus === 'cancelled' ? { pendingPlanCarryOver: placed.pending } : {}),
     updatedAt: nowIso,
   })
   return { ok: true }
@@ -6498,6 +6803,45 @@ export function updateStudentClassSelectedSection(
   return { ok: true }
 }
 
+function readHomeworkAssignments(studentId: string): HomeworkAssignment[] {
+  const bucket = getHomeworkStore().byStudent[studentId]?.assignments
+  return bucket ? Object.values(bucket) : []
+}
+
+function placedHomeworkReviews(
+  studentId: string,
+  sessions: StudentClassSession[],
+  pending: readonly ClassPlanItem[] | null | undefined,
+  queue: Record<string, HomeworkReviewQueueState> | null | undefined,
+): {
+  sessions: StudentClassSession[]
+  pending: ClassPlanItem[] | undefined
+  homeworkReviewQueue: Record<string, HomeworkReviewQueueState> | undefined
+} {
+  const homeworkReviewQueue = sanitizeHomeworkReviewQueue(queue)
+  const placed = placeHomeworkReviewRows({
+    sessions,
+    pending,
+    assignments: readHomeworkAssignments(studentId),
+    queue: homeworkReviewQueue,
+  })
+  return {
+    sessions: placed.changed ? placed.sessions : sessions,
+    pending: placed.pending,
+    homeworkReviewQueue,
+  }
+}
+
+function applyHomeworkReviewQueue(
+  student: StudentRecord,
+  queue: Record<string, HomeworkReviewQueueState> | undefined,
+): StudentRecord {
+  const next: StudentRecord = { ...student }
+  if (queue) next.homeworkReviewQueue = queue
+  else delete next.homeworkReviewQueue
+  return next
+}
+
 export function updateStudentClassPrepSummary(
   studentId: string,
   classId: string,
@@ -6514,6 +6858,11 @@ export interface StudentClassPrepUpdate extends ClassPrepExtrasPayload {
   plannedVocabulary?: string[]
   /** When set, replaces this-class skipped lesson parts. */
   prepSkippedPartIds?: string[]
+  /**
+   * Keep homework-review rows that this outline replace does not mention.
+   * Used when a generated outline would otherwise look like the teacher removed them.
+   */
+  preserveHomeworkReview?: boolean
   classroomHomeGoals?: ClassroomHomeGoals | null
   welcomePrep?: StudentClassSession['welcomePrep'] | null
 }
@@ -6529,11 +6878,29 @@ export function updateStudentClassPrep(
   const student = students[idx]
   const nowIso = new Date().toISOString()
   let found = false
+  let reviewQueue = sanitizeHomeworkReviewQueue(student.homeworkReviewQueue)
   const nextSessions = (student.scheduledClasses ?? []).map((session) => {
     if (session.id !== classId) return session
     found = true
-    const prepTimeBlocks =
-      payload.prepTimeBlocks !== undefined ? sanitizePrepTimeBlocks(payload.prepTimeBlocks) : session.prepTimeBlocks
+    const previousPlan = resolveSessionPlanFields({
+      planItems: session.planItems,
+      prepTimeBlocks: session.prepTimeBlocks,
+    })
+    let planItems: ClassPlanItem[] | undefined = previousPlan.planItems
+    let prepTimeBlocks: ClassPrepTimeBlock[] | undefined = previousPlan.prepTimeBlocks
+    if (payload.prepTimeBlocks !== undefined) {
+      const incoming = sanitizePrepTimeBlocks(payload.prepTimeBlocks) ?? []
+      planItems = mergePrepBlocksIntoPlanItems(incoming, previousPlan.planItems)
+      if (payload.preserveHomeworkReview && previousPlan.planItems?.length) {
+        const keptIds = new Set(planItems.map((item) => item.id))
+        const preserved = previousPlan.planItems.filter(
+          (item) => item.source === 'homework_review' && item.homeworkAssignmentId && !keptIds.has(item.id),
+        )
+        if (preserved.length > 0) planItems = [...preserved, ...planItems]
+      }
+      prepTimeBlocks = projectPlanItemsToPrepTimeBlocks(planItems)
+      reviewQueue = queueAfterOutlineRemoval(reviewQueue, previousPlan.planItems, planItems)
+    }
     const prepOutlineSummary =
       payload.prepOutlineSummary !== undefined
         ? payload.prepOutlineSummary.trim() || undefined
@@ -6557,9 +6924,9 @@ export function updateStudentClassPrep(
         : session.classroomHomeGoals
     const welcomePrep =
       payload.welcomePrep !== undefined
-        ? sanitizeWelcomePrep(payload.welcomePrep) 
+        ? sanitizeWelcomePrep(payload.welcomePrep)
         : session.welcomePrep
-    const hasOutline = Boolean(prepTimeBlocks?.length)
+    const hasOutline = Boolean(planItems?.length || prepTimeBlocks?.length)
     const mergedSession = { ...session, ...extras, classroomHomeGoals }
     const skipped = (prepSkippedPartIds ?? []).filter(Boolean)
     const plannedWords =
@@ -6577,7 +6944,8 @@ export function updateStudentClassPrep(
     return {
       ...session,
       status: session.status === 'planned' && hasPrepContent ? 'prepared' : session.status,
-      prepTimeBlocks,
+      planItems: planItems?.length ? planItems : undefined,
+      prepTimeBlocks: prepTimeBlocks?.length ? prepTimeBlocks : undefined,
       prepOutlineSummary,
       prepNotes,
       prepSkippedPartIds: skipped.length ? skipped : undefined,
@@ -6589,11 +6957,115 @@ export function updateStudentClassPrep(
     }
   })
   if (!found) return { ok: false, error: 'Class session not found.' }
+  const placed = placedHomeworkReviews(student.id, nextSessions, student.pendingPlanCarryOver, reviewQueue)
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
   saveStudent({
-    ...student,
-    scheduledClasses: nextSessions,
+    ...queued,
+    scheduledClasses: placed.sessions,
+    ...(placed.pending ? { pendingPlanCarryOver: placed.pending } : {}),
     updatedAt: nowIso,
   })
+  return { ok: true }
+}
+
+/**
+ * Copy one AI suggestion onto the current class as a normal plan item.
+ * Does not change the homework assignment, its analyses, or the review queue.
+ * The same suggestion id on this class is left as it is.
+ */
+export function addHomeworkSuggestionPlanItem(
+  studentId: string,
+  classId: string,
+  draft: {
+    label: string
+    objective?: string
+    homeworkAssignmentId: string
+    homeworkAnalysisId: string
+    homeworkSuggestionId: string
+  },
+): { ok: true } | { ok: false; error: string } {
+  const label = draft.label.trim()
+  if (!label) return { ok: false, error: 'Add a label for this activity.' }
+  const students = getStudents()
+  const student = students.find((row) => row.id === studentId)
+  if (!student) return { ok: false, error: 'Student not found.' }
+  const session = (student.scheduledClasses ?? []).find((row) => row.id === classId)
+  if (!session) return { ok: false, error: 'Class session not found.' }
+  if (session.status !== 'planned' && session.status !== 'prepared' && session.status !== 'in_progress') {
+    return { ok: false, error: 'Add this to a class that is still open.' }
+  }
+  const previous = resolveSessionPlanFields(session).planItems ?? []
+  if (previous.some((item) => item.homeworkSuggestionId === draft.homeworkSuggestionId)) return { ok: true }
+  const [item] = sanitizeClassPlanItems([
+    {
+      id: createClassPlanItemId(),
+      label,
+      minutes: 5,
+      objective: draft.objective?.trim() || 'Review this homework.',
+      activityType: 'review',
+      source: 'ai',
+      status: 'not_started',
+      homeworkAssignmentId: draft.homeworkAssignmentId,
+      homeworkAnalysisId: draft.homeworkAnalysisId,
+      homeworkSuggestionId: draft.homeworkSuggestionId,
+    },
+  ]) ?? []
+  if (!item) return { ok: false, error: 'Could not add that activity.' }
+  const planItems = [...previous, item]
+  const nowIso = new Date().toISOString()
+  const nextSessions = (student.scheduledClasses ?? []).map((row) => {
+    if (row.id !== classId) return row
+    return {
+      ...row,
+      status: row.status === 'planned' ? 'prepared' : row.status,
+      planItems,
+      prepTimeBlocks: projectPlanItemsToPrepTimeBlocks(planItems),
+      updatedAt: nowIso,
+    }
+  })
+  const placed = placedHomeworkReviews(student.id, nextSessions, student.pendingPlanCarryOver, student.homeworkReviewQueue)
+  const queued = applyHomeworkReviewQueue(student, placed.homeworkReviewQueue)
+  saveStudent({
+    ...queued,
+    scheduledClasses: placed.sessions,
+    ...(placed.pending ? { pendingPlanCarryOver: placed.pending } : {}),
+    updatedAt: nowIso,
+  })
+  /** An open classroom refreshes its session so END CLASS sees this activity. */
+  notifyStudentLocalDataChanged(studentId)
+  return { ok: true }
+}
+
+/**
+ * Remove an activity the teacher added from Homework Review, before the class starts.
+ * Uses the normal outline save, so only this class's plan changes. The homework
+ * assignment, its submissions and readings, the suggestion and its decision, the
+ * review queue, and curriculum progress are left as they are.
+ */
+export function removeHomeworkSuggestionPlanItem(
+  studentId: string,
+  classId: string,
+  planItemId: string,
+): { ok: true } | { ok: false; error: string } {
+  const student = getStudents().find((row) => row.id === studentId)
+  if (!student) return { ok: false, error: 'Student not found.' }
+  const session = (student.scheduledClasses ?? []).find((row) => row.id === classId)
+  if (!session) return { ok: false, error: 'Class session not found.' }
+  const items = resolveSessionPlanFields({
+    planItems: session.planItems,
+    prepTimeBlocks: session.prepTimeBlocks,
+  }).planItems ?? []
+  const target = items.find((item) => item.id === planItemId)
+  if (!target) return { ok: false, error: 'That activity is not on this class.' }
+  if (!canRemoveAddedHomeworkItem(target, session.status)) {
+    return { ok: false, error: 'Only an activity added from Homework Review can be removed, before class.' }
+  }
+  const remaining = items.filter((item) => item.id !== planItemId)
+  const result = updateStudentClassPrep(studentId, classId, {
+    prepTimeBlocks: projectPlanItemsToPrepTimeBlocks(remaining) ?? [],
+  })
+  if (!result.ok) return result
+  notifyStudentLocalDataChanged(studentId)
   return { ok: true }
 }
 
@@ -6603,6 +7075,12 @@ export function getStudentClassSessionById(studentId: string, classId: string): 
   const raw = (student.scheduledClasses ?? []).find((session) => session.id === classId)
   if (!raw) return null
   return sanitizeClassSession(raw)
+}
+
+/** Class numbers for one student's classes (read-only, derived from class order). */
+export function getClassNumberMap(studentId: string): Map<string, number> {
+  const student = getStudents().find((row) => row.id === studentId)
+  return buildClassNumberMap(student?.scheduledClasses)
 }
 
 export function updateStudentClassPublishedVocabulary(

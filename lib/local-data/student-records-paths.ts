@@ -23,6 +23,12 @@ export const LESSON_BOARD_LINKS_JSON_PATH = join(STUDENT_RECORDS_DIR, 'lesson-bo
 
 export const READER_PROGRESS_JSON_PATH = join(STUDENT_RECORDS_DIR, 'reader-progress.json')
 
+/** Teacher-confirmed lesson-part completion. Not last-read bookmarks or challenge-map progress. */
+export const CONTENT_PROGRESS_JSON_PATH = join(STUDENT_RECORDS_DIR, 'content-progress.json')
+
+/** Homework assignments. The session stores only the outcome, not the assignment text. */
+export const HOMEWORK_JSON_PATH = join(STUDENT_RECORDS_DIR, 'homework.json')
+
 export const ROSTER_PREFS_JSON_PATH = join(STUDENT_RECORDS_DIR, 'roster-prefs.json')
 
 export const TEACHER_PAYMENT_PROFILE_JSON_PATH = join(

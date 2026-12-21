@@ -166,7 +166,9 @@ export const ANNOTATION_TEXT_FONTS: readonly AnnotationTextFontOption[] = [
   {
     id: 'ui-sans',
     label: 'Clean Sans',
-    cssFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    // Named CJK faces so Chinese chips look the same on Windows, macOS and Linux.
+    cssFamily:
+      'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif',
     avgCharWidthRatio: 0.55,
     showInPicker: false,
   },

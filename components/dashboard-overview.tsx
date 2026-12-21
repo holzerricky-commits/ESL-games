@@ -5,15 +5,17 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react'
 import { toast } from 'sonner'
+import { DashboardHomeworkToReview } from '@/components/dashboard-homework-to-review'
 import { Button } from '@/components/ui/button'
 import { MoveClassDialog } from '@/components/schedule/move-class-dialog'
+import { ClassCard, ClassCardActions, ClassCardPlanList } from '@/components/class-card'
+import { StudentFace } from '@/components/students/student-face'
 import {
+  teacherEnterBtnClass,
   teacherFocusRingClass,
   teacherGhostBtnClass,
   teacherPrimaryBtnClass,
   teacherQuietBtnClass,
-  teacherStatusChipClass,
-  teacherStatusChipToneClass,
 } from '@/components/teacher-chrome'
 import { ensureStudentRecordsHydrated } from '@/lib/local-data/student-records-client'
 import { daysAheadToCover, getMonthStart } from '@/lib/schedule/month-view-layout'
@@ -23,29 +25,38 @@ import {
   getWeekStart,
   isSameLocalDay,
 } from '@/lib/schedule/week-view-layout'
-import { canMoveClassSessionStatus } from '@/lib/schedule/move-class-targets'
 import { fmtScheduleMinute } from '@/lib/schedule/schedule-time-labels'
 import { formatDualClassTime } from '@/lib/schedule/zoned-time'
+import { resolveDashboardRowActions } from '@/lib/students/class-card-actions'
+import { listClassCardPlanRows } from '@/lib/students/class-card-plan'
 import {
-  canOpenClassPrep,
+  classLifecycleChip,
+  classPrepLabel,
+  classTypeLabel,
+  formatClassClock,
+  formatClassDuration,
+  joinMeta,
+} from '@/lib/students/class-card-presentation'
+import {
   classEntryActionLabel,
   formatClassCountdown,
   resolveClassEntryAction,
   resolveTodayClassTeachingState,
-  todayClassStateLabel,
 } from '@/lib/students/class-schedule-lifecycle'
 import { computeClassEffectiveEndMs } from '@/lib/students/class-session-timer'
+import { classCanReceiveHomeworkActivity } from '@/lib/students/homework-review-presentation'
 import { clearMapBookOverlayOpenSession } from '@/lib/students/map-book-overlay-session'
-import { resolveStudentAvatarUrl } from '@/lib/students/student-avatar-url'
 import {
   buildPrepareLessonMapHref,
   cancelClassOccurrence,
   eraseClassOccurrence,
+  getClassNumberMap,
   getClassSessionsForDateRange,
   getDashboardDaySessions,
   getDashboardOffDayLeftovers,
   getLocalDayBoundsMs,
   markMissedClassTaughtAnyway,
+  removeHomeworkSuggestionPlanItem,
   startStudentClassSession,
   STUDENT_LOCAL_DATA_CHANGED_EVENT,
   type DashboardDaySessionRow,
@@ -166,13 +177,6 @@ function placeLine(row: DashboardDaySessionRow): string {
   return row.session.title?.trim() || 'Class'
 }
 
-function initialsFromName(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-}
-
 function sessionStartMs(session: DashboardDaySessionRow['session']): number {
   const t = new Date(session.scheduledFor).getTime()
   return Number.isFinite(t) ? t : 0
@@ -186,62 +190,6 @@ function sessionEndMs(session: DashboardDaySessionRow['session']): number {
       session.extendedMinutesTotal ?? 0,
     ) ?? sessionStartMs(session) + session.durationMin * 60_000
   )
-}
-
-function StudentFace({
-  studentId,
-  name,
-  avatarUrl,
-}: {
-  studentId: string
-  name: string
-  avatarUrl?: string
-}) {
-  const [failed, setFailed] = useState(false)
-  const src = resolveStudentAvatarUrl(studentId, avatarUrl)
-  return (
-    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full bg-[var(--surface-3)] ring-2 ring-[var(--surface-2)]">
-      {!failed ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
-      ) : (
-        <div className="chrome-avatar flex h-full w-full items-center justify-center text-[11px]" aria-hidden>
-          {initialsFromName(name)}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function StatusChip({
-  label,
-  tone,
-}: {
-  label: string
-  tone: 'live' | 'soon' | 'missed' | 'done' | 'quiet'
-}) {
-  const toneClass =
-    tone === 'live'
-      ? teacherStatusChipToneClass.live
-      : tone === 'soon'
-        ? teacherStatusChipToneClass.info
-        : tone === 'missed'
-          ? teacherStatusChipToneClass.bad
-          : tone === 'done'
-            ? teacherStatusChipToneClass.ok
-            : teacherStatusChipToneClass.quiet
-
-  return <span className={cn(teacherStatusChipClass, toneClass)}>{label}</span>
-}
-
-function statusChipTone(
-  state: ReturnType<typeof resolveTodayClassTeachingState>,
-): 'live' | 'soon' | 'missed' | 'done' | 'quiet' {
-  if (state === 'live' || state === 'grace' || state === 'ending') return 'live'
-  if (state === 'starting') return 'soon'
-  if (state === 'missed') return 'missed'
-  if (state === 'done') return 'done'
-  return 'quiet'
 }
 
 const LEFTOVER_PREVIEW = 3
@@ -446,6 +394,15 @@ export function DashboardOverview() {
     }
   }, [refreshBoard, needsFastTick])
 
+  /** Read-only class numbers for the students shown today, for the "Class N" meta text. */
+  const classNumbersByStudent = useMemo(() => {
+    const byStudent = new Map<string, Map<string, number>>()
+    for (const row of dayRows) {
+      if (!byStudent.has(row.studentId)) byStudent.set(row.studentId, getClassNumberMap(row.studentId))
+    }
+    return byStudent
+  }, [dayRows])
+
   const agenda = useMemo(
     () => buildAgendaItems(dayRows, nowMs, viewingToday),
     [dayRows, nowMs, viewingToday],
@@ -559,7 +516,7 @@ export function DashboardOverview() {
   function renderNoShowActions(row: DashboardDaySessionRow) {
     const busy = taughtBusyId === row.session.id || actionBusyId === row.session.id
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <ClassCardActions className="justify-end">
         <Button
           type="button"
           className={teacherPrimaryBtnClass}
@@ -595,43 +552,32 @@ export function DashboardOverview() {
         >
           Delete
         </Button>
-      </div>
+      </ClassCardActions>
     )
   }
 
   function renderRowActions(row: DashboardDaySessionRow) {
-    const state = resolveTodayClassTeachingState(row.session, nowMs)
+    const actions = resolveDashboardRowActions(row.session, nowMs)
+    if (actions.length === 0) return null
+    if (actions.includes('reschedule')) return renderNoShowActions(row)
+
     const entry = resolveClassEntryAction(row.session, nowMs)
-    const canMove = canMoveClassSessionStatus(row.session.status)
-
-    if (state === 'missed' || entry === 'reschedule') {
-      return renderNoShowActions(row)
-    }
-
-    if (state === 'done' || state === 'cancelled' || entry === 'none') {
-      return null
-    }
-
-    if (entry === 'enter' || entry === 'continue') {
-      const showPrepare = canOpenClassPrep(row.session)
-      return (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          {canMove ? (
-            <Button type="button" variant="ghost" className={teacherGhostBtnClass} onClick={() => setMoveRow(row)}>
-              Move
-            </Button>
-          ) : null}
-          {showPrepare ? (
-            <Button asChild className={teacherQuietBtnClass}>
-              <Link href={buildPrepareLessonMapHref(row.studentId, row.session.id)}>Prepare</Link>
-            </Button>
-          ) : null}
+    return (
+      <ClassCardActions className="justify-end">
+        {actions.includes('move') ? (
+          <Button type="button" variant="ghost" className={teacherGhostBtnClass} onClick={() => setMoveRow(row)}>
+            Move
+          </Button>
+        ) : null}
+        {actions.includes('prepare') ? (
+          <Button asChild className={teacherQuietBtnClass}>
+            <Link href={buildPrepareLessonMapHref(row.studentId, row.session.id)}>Prepare</Link>
+          </Button>
+        ) : null}
+        {actions.includes('enter') ? (
           <Button
             type="button"
-            className={cn(
-              teacherPrimaryBtnClass,
-              'bg-[var(--brand-green)] text-white hover:bg-[var(--brand-green-bright)]',
-            )}
+            className={teacherEnterBtnClass}
             disabled={startBusyId === row.session.id}
             onClick={() => void handleStartClass(row)}
           >
@@ -644,91 +590,89 @@ export function DashboardOverview() {
               </>
             )}
           </Button>
-        </div>
-      )
-    }
-
-    return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-        {canMove ? (
-          <Button type="button" variant="ghost" className={teacherGhostBtnClass} onClick={() => setMoveRow(row)}>
-            Move
-          </Button>
         ) : null}
-        <Button asChild className={teacherQuietBtnClass}>
-          <Link href={buildPrepareLessonMapHref(row.studentId, row.session.id)}>Prepare</Link>
-        </Button>
-      </div>
+      </ClassCardActions>
+    )
+  }
+
+  function removePlannedActivity(row: DashboardDaySessionRow, planItemId: string) {
+    const result = removeHomeworkSuggestionPlanItem(row.studentId, row.session.id, planItemId)
+    if (!result.ok) {
+      toast.error(result.error)
+      return
+    }
+    toast.success('Removed from this class.')
+    refreshBoard()
+  }
+
+  /** The saved plan for an open class. Homework review rows stay in Homework to review. */
+  function renderPlan(row: DashboardDaySessionRow) {
+    if (!classCanReceiveHomeworkActivity(row.session.status)) return null
+    const rows = listClassCardPlanRows(row.session).filter((item) => !item.homeworkReviewAssignmentId)
+    if (rows.length === 0) return null
+    return (
+      <ClassCardPlanList
+        rows={rows}
+        heading={viewingToday ? 'Planned for today' : 'Planned for this class'}
+        onRemove={(item) => removePlannedActivity(row, item.id)}
+        renderHomework={() => null}
+      />
     )
   }
 
   function renderClassRow(row: DashboardDaySessionRow) {
     const state = resolveTodayClassTeachingState(row.session, nowMs)
     const start = new Date(row.session.scheduledFor)
-    const startLabel = Number.isFinite(start.getTime())
-      ? fmtScheduleMinute(start.getHours() * 60 + start.getMinutes())
-      : '—'
+    const startLabel = Number.isFinite(start.getTime()) ? formatClassClock(row.session.scheduledFor) : '—'
+    const prepLabel = classPrepLabel(row.session.status, state)
     const countdown = formatClassCountdown(row.session.scheduledFor, nowMs)
-    const status = todayClassStateLabel(state)
     const isCancelled = state === 'cancelled'
-    const chipTone = statusChipTone(state)
-    const place = placeLine(row)
+    const classNumber = classNumbersByStudent.get(row.studentId)?.get(row.session.id)
+    const place = classNumber ? `Class ${classNumber}` : placeLine(row)
+    const typeLabel = classTypeLabel(row.session)
 
     return (
-      <article
-        className={cn(
-          'rounded-md border border-[var(--border)] bg-[var(--surface-2)]',
-          isCancelled && 'opacity-55',
-        )}
+      <ClassCard
+        variant="compact"
+        muted={isCancelled}
+        avatar={<StudentFace studentId={row.studentId} name={row.studentName} avatarUrl={row.avatarUrl} />}
+        title={
+          <Link
+            href={`/students/${row.studentId}`}
+            className={cn('hover:underline', isCancelled && 'line-through decoration-foreground/30')}
+          >
+            {row.studentName}
+          </Link>
+        }
+        chip={classLifecycleChip(state, row.session.status)}
+        meta={
+          <>
+            <span className="tabular-nums text-foreground/80">
+              {joinMeta([startLabel, formatClassDuration(row.session.durationMin)])}
+            </span>
+            {prepLabel ? ` · ${prepLabel}` : ''}
+            {typeLabel ? ` · ${typeLabel}` : ''}
+            {` · ${place}`}
+            {countdown ? ` · ${countdown}` : ''}
+          </>
+        }
+        actions={renderRowActions(row)}
       >
-        <div className="flex flex-col gap-3 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4 sm:py-3.5">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <StudentFace studentId={row.studentId} name={row.studentName} avatarUrl={row.avatarUrl} />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Link
-                  href={`/students/${row.studentId}`}
-                  className={cn(
-                    'truncate text-[15px] font-semibold tracking-tight text-foreground hover:underline',
-                    isCancelled && 'line-through decoration-foreground/30',
-                  )}
-                >
-                  {row.studentName}
-                </Link>
-                <StatusChip label={status} tone={chipTone} />
-              </div>
-              <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
-                <span className="font-medium tabular-nums text-foreground/80">{startLabel}</span>
-                <span className="text-muted-foreground/80"> · {row.session.durationMin}m</span>
-                {` · ${place}`}
-                {countdown ? ` · ${countdown}` : ''}
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 justify-end sm:pl-2">{renderRowActions(row)}</div>
-        </div>
-      </article>
+        {renderPlan(row)}
+      </ClassCard>
     )
   }
 
   function renderLeftoverCard(item: DashboardOffDayLeftover) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <StudentFace studentId={item.studentId} name={item.studentName} avatarUrl={item.avatarUrl} />
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <p className="truncate text-[15px] font-semibold tracking-tight text-foreground">{item.studentName}</p>
-              <StatusChip label="No show" tone="missed" />
-            </div>
-            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
-              {formatWhenLabel(item.session, nowMs, item.studentTimeZone)}
-              {item.session.title ? ` · ${item.session.title}` : ''}
-            </p>
-          </div>
-        </div>
-        {renderNoShowActions(item)}
-      </div>
+      <ClassCard
+        variant="compact"
+        avatar={<StudentFace studentId={item.studentId} name={item.studentName} avatarUrl={item.avatarUrl} />}
+        title={item.studentName}
+        chip={classLifecycleChip('missed')}
+        meta={`${formatWhenLabel(item.session, nowMs, item.studentTimeZone)}${item.session.title ? ` · ${item.session.title}` : ''}`}
+        actions={renderNoShowActions(item)}
+      />
     )
   }
 
@@ -857,6 +801,7 @@ export function DashboardOverview() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
+          <DashboardHomeworkToReview />
           {showCombinedTimeline ? (
             <div className="relative">
               <TimelineSpine />

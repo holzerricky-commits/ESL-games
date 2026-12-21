@@ -42,6 +42,8 @@ import {
 } from '@/lib/books/student-annotation-tool-prefs'
 import { pushStripRecent } from '@/lib/books/annotation-strip-recents'
 import type { TextAnnotationCommand } from '@/lib/books/annotation-command-types'
+import { isTranslationChipText } from '@/lib/translate/place-translation-chip'
+import { setTranslationChipCustomSizeNorm } from '@/lib/translate/translation-chip-prefs'
 import {
   textCreationPrefsFromSelectedTextCommands,
   textCreationPrefsFromStylePatch,
@@ -533,6 +535,11 @@ export function useAnnotationController({
   const adoptTextCreationPrefsFromSelectedText = useCallback(
     (commands: readonly TextAnnotationCommand[]) => {
       applyTextCreationPrefsUpdate(textCreationPrefsFromSelectedTextCommands(commands))
+      // Translation chips remember their own size: resize one and the next chip matches.
+      const chips = commands.filter((c) => isTranslationChipText(c))
+      if (chips.length > 0 && chips.every((c) => Math.abs(c.fontSizeNorm - chips[0]!.fontSizeNorm) < 1e-9)) {
+        setTranslationChipCustomSizeNorm(chips[0]!.fontSizeNorm)
+      }
     },
     [applyTextCreationPrefsUpdate],
   )

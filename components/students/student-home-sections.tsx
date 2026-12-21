@@ -6,6 +6,7 @@ import { StudentCurriculumTab } from '@/components/students/tabs/student-curricu
 import { StudentNowSection } from '@/components/students/tabs/student-now-section'
 import { StudentWordsTab } from '@/components/students/tabs/student-words-tab'
 import { StudentHomePaymentsSection } from '@/components/students/student-home-payments-section'
+import { StudentHomeProfileSection } from '@/components/students/student-home-profile-section'
 import { StudentHomeSettingsSection } from '@/components/students/student-home-settings-section'
 import type { BookLibraryPayload } from '@/lib/books/types'
 import type { StudentHomeSection, StudentProfileView } from '@/lib/students/types'
@@ -15,6 +16,7 @@ const HOME_SECTIONS: Array<{ value: StudentHomeSection; label: string }> = [
   { value: 'now', label: 'Now' },
   { value: 'classes', label: 'Classes' },
   { value: 'curriculum', label: 'Books' },
+  { value: 'profile', label: 'Profile' },
   { value: 'words', label: 'Learning' },
   { value: 'payments', label: 'Payments' },
   { value: 'info', label: 'Settings' },
@@ -97,6 +99,15 @@ export function StudentHomeSections({
               onDataUpdated={onDataUpdated}
               bookLibrary={bookLibrary}
               libraryLoading={libraryLoading}
+            />
+          ) : null}
+          {activeSection === 'profile' ? (
+            <StudentHomeProfileSection
+              student={student}
+              studentId={studentId}
+              bookLibrary={bookLibrary}
+              libraryLoading={libraryLoading}
+              onDataUpdated={onDataUpdated}
             />
           ) : null}
           {activeSection === 'words' ? (

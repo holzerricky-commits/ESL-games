@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   emptySavedWordsDiskPayload,
   isSavedWordsDiskPayloadEmpty,
@@ -34,6 +35,15 @@ export function isSavedWordsDiskActive(): boolean {
   return diskActive
 }
 
+export function __resetSavedWordsClientForTests(): void {
+  diskActive = false
+  cache = null
+  hydratePromise = null
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = null
+  pendingPayload = null
+}
+
 export function getSavedWordsDiskCache(): SavedWordsDiskPayload | null {
   return cache
 }
@@ -65,10 +75,7 @@ async function persistPayloadToDisk(payload: SavedWordsDiskPayload): Promise<voi
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: SavedWordsDiskPayload): void {
@@ -176,9 +183,8 @@ export async function hydrateSavedWordsFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/saved-words', { cache: 'no-store' })
-      if (!res.ok) return false
-
-      const body = (await res.json()) as SavedWordsDiskPayload & { ok?: boolean }
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
       let payload = normalizeSavedWordsDiskPayload(body)
       const browser = readBrowserPayload()
       let migrated = false

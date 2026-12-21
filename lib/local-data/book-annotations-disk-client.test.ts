@@ -59,7 +59,7 @@ describe('book-annotations-disk-client durability', () => {
     __activateBookAnnotationsDiskForTests()
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify({ ok: true, durableDisk: true }), { status: 200 })),
     )
 
     setAnnotationsRootOnDiskCache({
@@ -99,7 +99,7 @@ describe('book-annotations-disk-client durability', () => {
           await firstGate
         }
         bodies.push(body)
-        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+        return new Response(JSON.stringify({ ok: true, durableDisk: true }), { status: 200 })
       }),
     )
 

@@ -40,6 +40,7 @@ describe('student home section', () => {
   it('still accepts the other home sections', () => {
     expect(resolveStudentHomeSection('classes')).toBe('classes')
     expect(resolveStudentHomeSection('curriculum')).toBe('curriculum')
+    expect(resolveStudentHomeSection('profile')).toBe('profile')
     expect(resolveStudentHomeSection('words')).toBe('words')
     expect(resolveStudentHomeSection('info')).toBe('info')
     expect(resolveStudentHomeSection('not-a-section')).toBe('now')

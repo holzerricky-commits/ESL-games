@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   emptyBookAnnotationsDiskPayload,
   isBookAnnotationsDiskPayloadEmpty,
@@ -121,10 +122,7 @@ async function persistPayloadToDisk(
     body: JSON.stringify(payload),
     keepalive: options?.keepalive === true,
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 /**
@@ -293,9 +291,8 @@ export async function hydrateBookAnnotationsFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/book-annotations', { cache: 'no-store' })
-      if (!res.ok) return false
-
-      const body = (await res.json()) as BookAnnotationsDiskPayload & { ok?: boolean }
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
       let payload = normalizeBookAnnotationsDiskPayload(body)
       const browser = readBrowserAnnotationPayload()
       let migrated = false

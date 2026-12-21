@@ -37,7 +37,6 @@ export function useCoachTextFieldAssist({
   ghostPartial: string
   ghostCandidates: ReturnType<typeof useWritingAssist>['ghostCandidates']
   ghostIndex: number
-  spellMirrorEnabled: boolean
 } {
   const {
     dictationMode,
@@ -120,6 +119,5 @@ export function useCoachTextFieldAssist({
     ghostPartial: dictationMode || !ghostEnabled ? '' : ghostPartial,
     ghostCandidates: dictationMode || !ghostEnabled ? [] : ghostCandidates,
     ghostIndex: dictationMode || !ghostEnabled ? 0 : ghostIndex,
-    spellMirrorEnabled: !dictationMode,
   }
 }

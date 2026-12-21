@@ -17,6 +17,10 @@ import {
   type PinchZoomState,
 } from '@/lib/books/pinch-zoom-transform'
 import type { BookFocusZoomPhase } from '@/lib/books/focus-zoom-types'
+import {
+  BOOK_DOUBLE_CLICK_RESET_IGNORE_SELECTOR,
+  shouldResetZoomOnDoubleClick,
+} from '@/lib/books/pinch-zoom-shortcuts'
 
 function isWheelTargetInPageArea(
   pageArea: HTMLElement | null,
@@ -44,6 +48,11 @@ export function useBookPinchZoom(args: {
   spreadOuterH: number
   /** Used to re-apply the live transform after a page turn (zoom is kept). */
   pageNumber: number
+  /**
+   * Double-click on the empty page returns to fit. Only pass true in a non-drawing mode
+   * (select) so pen / text / stamp taps never reset zoom.
+   */
+  doubleClickResetEnabled?: boolean
 }): {
   pinchZoomState: PinchZoomState
   pinchZoomActive: boolean
@@ -61,6 +70,7 @@ export function useBookPinchZoom(args: {
     spreadOuterW,
     spreadOuterH,
     pageNumber,
+    doubleClickResetEnabled = false,
   } = args
 
   const layoutKey = `${pageAreaW}|${pageAreaH}|${spreadOuterW}|${spreadOuterH}`
@@ -158,6 +168,45 @@ export function useBookPinchZoom(args: {
     })
     commitPinchState(next)
   }, [layoutKey, pageAreaW, pageAreaH, spreadOuterW, spreadOuterH, commitPinchState])
+
+  /** Double-click empty page while zoomed in → back to fit (trackpad / mouse friendly). */
+  useEffect(() => {
+    if (!bookPinchZoomEnabled || !enabled || !doubleClickResetEnabled) return
+    const container = containerRef.current
+    if (!container) return
+
+    function onDoubleClick(e: MouseEvent) {
+      const target = e.target
+      if (
+        !shouldResetZoomOnDoubleClick({
+          enabled: doubleClickResetEnabled,
+          zoomActive: isPinchZoomActive(pinchZoomStateRef.current),
+          focusPhase,
+          inPageArea: isWheelTargetInPageArea(pageAreaRef.current, target),
+          onLessonBoard: isWheelTargetOnLessonBoard(target),
+          onInteractiveElement:
+            target instanceof Element &&
+            target.closest(BOOK_DOUBLE_CLICK_RESET_IGNORE_SELECTOR) != null,
+        })
+      ) {
+        return
+      }
+      e.preventDefault()
+      clearPinchZoom()
+    }
+
+    container.addEventListener('dblclick', onDoubleClick)
+    return () => {
+      container.removeEventListener('dblclick', onDoubleClick)
+    }
+  }, [
+    containerRef,
+    pageAreaRef,
+    enabled,
+    doubleClickResetEnabled,
+    focusPhase,
+    clearPinchZoom,
+  ])
 
   useEffect(() => {
     return () => {

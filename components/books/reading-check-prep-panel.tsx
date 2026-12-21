@@ -106,6 +106,11 @@ export interface ReadingCheckPrepPanelProps {
   unitId?: string | null
   /** Preselect this story when the panel opens (Books part workshop). */
   preferStoryId?: string | null
+  /**
+   * Behave as a real modal (dimmed, click-outside closes). Default false keeps
+   * the Prepare behaviour: a see-through overlay so the book stays usable.
+   */
+  blocking?: boolean
 }
 
 /**
@@ -120,6 +125,7 @@ export function ReadingCheckPrepPanel({
   bookId: lockedBookId = null,
   unitId: lockedUnitId = null,
   preferStoryId = null,
+  blocking = false,
 }: ReadingCheckPrepPanelProps) {
   const [library, setLibrary] = useState<BookLibraryPayload | null>(null)
   const [stories, setStories] = useState<ReadingStoryMap[]>([])
@@ -742,7 +748,7 @@ export function ReadingCheckPrepPanel({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        overlayClassName="z-[90] bg-transparent pointer-events-none"
+        overlayClassName={blocking ? 'z-[90]' : 'z-[90] bg-transparent pointer-events-none'}
         className="z-[90] flex h-full w-full max-w-md flex-col gap-0 overflow-hidden border-l border-border/60 bg-[var(--surface-1)] p-0 shadow-[-12px_0_40px_-24px_rgba(0,0,0,0.35)] sm:max-w-md"
       >
         <SheetHeader className="shrink-0 border-b border-border/60 bg-[var(--surface-2)] px-4 py-3 text-left">

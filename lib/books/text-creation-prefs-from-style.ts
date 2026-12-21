@@ -11,8 +11,8 @@ import {
 import { fontSizeNormToTextThicknessStep } from '@/lib/books/text-font-size-steps'
 import {
   isTranslationChipText,
-  TRANSLATION_CHIP_FILL,
   TRANSLATION_CHIP_FONT_ID,
+  translationChipLookForFill,
 } from '@/lib/translate/place-translation-chip'
 
 /** Creation defaults for the Type tool — last used object style becomes next place. */
@@ -63,7 +63,7 @@ export function textCreationPrefsFromStylePatch(
   }
   if (typeof partial.fillColor === 'string' && partial.fillColor.trim()) {
     const fill = partial.fillColor.trim().toLowerCase()
-    if (fill !== TRANSLATION_CHIP_FILL) {
+    if (!translationChipLookForFill(fill)) {
       out.textFillColor = partial.fillColor
     }
   }

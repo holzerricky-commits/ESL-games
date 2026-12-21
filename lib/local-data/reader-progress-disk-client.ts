@@ -2,6 +2,7 @@
 
 import { toast } from 'sonner'
 import type { ReaderProgressMap } from '@/lib/books/types'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   emptyReaderProgressDiskPayload,
   isReaderProgressDiskPayloadEmpty,
@@ -21,6 +22,15 @@ let pendingPayload: ReaderProgressDiskPayload | null = null
 
 export function isReaderProgressDiskActive(): boolean {
   return diskActive
+}
+
+export function __resetReaderProgressClientForTests(): void {
+  diskActive = false
+  cache = null
+  hydratePromise = null
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = null
+  pendingPayload = null
 }
 
 export function getReaderProgressDiskCache(): ReaderProgressDiskPayload | null {
@@ -57,10 +67,7 @@ async function persistPayloadToDisk(payload: ReaderProgressDiskPayload): Promise
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: ReaderProgressDiskPayload): void {
@@ -148,9 +155,8 @@ export async function hydrateReaderProgressFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/reader-progress', { cache: 'no-store' })
-      if (!res.ok) return false
-
-      const body = (await res.json()) as ReaderProgressDiskPayload & { ok?: boolean }
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
       let payload = normalizeReaderProgressDiskPayload(body)
       const browser = readBrowserPayload()
       let migrated = false

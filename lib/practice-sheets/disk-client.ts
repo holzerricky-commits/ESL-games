@@ -1,5 +1,6 @@
 'use client'
 
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   clearPracticeSheetResultForStudent,
   emptyPracticeSheetsDiskPayload,
@@ -50,10 +51,7 @@ async function persistPayloadToDisk(payload: PracticeSheetsDiskPayload): Promise
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: PracticeSheetsDiskPayload, onError?: PersistErrorHandler): void {
@@ -88,8 +86,9 @@ export async function hydratePracticeSheetsFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/practice-sheets', { cache: 'no-store' })
-      if (!res.ok) return false
-      cache = normalizePracticeSheetsDiskPayload(await res.json())
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
+      cache = normalizePracticeSheetsDiskPayload(body)
       hydrated = true
       notify()
       return true

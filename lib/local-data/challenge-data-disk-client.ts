@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   emptyChallengeDataDiskPayload,
   isChallengeDataDiskPayloadEmpty,
@@ -62,10 +63,7 @@ async function persistPayloadToDisk(payload: ChallengeDataDiskPayload): Promise<
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: ChallengeDataDiskPayload): void {
@@ -128,9 +126,8 @@ export async function hydrateChallengeDataFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/challenge-data', { cache: 'no-store' })
-      if (!res.ok) return false
-
-      const body = (await res.json()) as ChallengeDataDiskPayload & { ok?: boolean }
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
       let payload = normalizeChallengeDataDiskPayload(body)
       const browser = readBrowserPayload()
       let migrated = false

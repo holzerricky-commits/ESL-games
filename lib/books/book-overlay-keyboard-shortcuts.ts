@@ -164,6 +164,9 @@ export const BOOK_OVERLAY_SHORTCUT_LABELS = {
   pageNext: '→',
   closePanelOrBook: 'Esc',
   focusZoom: 'Z',
+  zoomFit: '0 or Esc',
+  zoomIn: '+',
+  zoomOut: '-',
   studentReward: 'G',
 } as const
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse } from '@/lib/local-data/durable-disk-route'
 import {
   readInvoiceAssetBytes,
   readTeacherPaymentAssetBytes,
@@ -12,6 +13,8 @@ function parseKind(value: string | null): TeacherPaymentAssetKind | null {
 }
 
 export async function GET(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const url = new URL(req.url)
     const scope = url.searchParams.get('scope')?.trim() ?? 'profile'

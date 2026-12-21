@@ -46,6 +46,7 @@ import { shouldDeferClipboardPasteToBrowser } from '@/lib/books/clipboard-text'
 import { pasteImageOutcomeToastKind } from '@/lib/books/clipboard-image'
 import { toast } from 'sonner'
 import { useStudentRewardBurstOptional } from '@/components/students/student-reward-burst-context'
+import { resolveBookZoomShortcut } from '@/lib/books/pinch-zoom-shortcuts'
 
 function clampThicknessStep(
   step: number,
@@ -167,6 +168,8 @@ interface UseBookOverlayKeyboardShortcutsArgs {
   focusZoomEnabled?: boolean
   pinchZoomActive?: boolean
   clearPinchZoom?: () => void
+  /** `+` / `-` keys: step book zoom toward / away from the page centre. */
+  stepPinchZoom?: (direction: 1 | -1) => void
   /** Real browser full screen (hides tabs / address bar). */
   onToggleBrowserFullscreen?: () => void
 }
@@ -236,6 +239,7 @@ export function useBookOverlayKeyboardShortcuts({
   focusZoomEnabled = false,
   pinchZoomActive = false,
   clearPinchZoom,
+  stepPinchZoom,
   onToggleBrowserFullscreen,
 }: UseBookOverlayKeyboardShortcutsArgs) {
   const studentRewardBurst = useStudentRewardBurstOptional()
@@ -503,6 +507,8 @@ export function useBookOverlayKeyboardShortcuts({
       }
 
       if (key === 'Escape') {
+        /** A modal over the book (e.g. Homework Review) owns Escape; the book and its tools stay as they are. */
+        if (typeof document !== 'undefined' && document.querySelector('[data-book-overlay-modal]')) return
         if (boardLinkPlacementActive) {
           e.preventDefault()
           cancelBoardLinkPlacement?.()
@@ -727,6 +733,22 @@ export function useBookOverlayKeyboardShortcuts({
         return
       }
 
+      /** `0` = back to normal (fit spread). `+` / `-` step zoom. Plain keys only; Ctrl/Cmd stay with the browser. */
+      const zoomShortcut = resolveBookZoomShortcut(e)
+      if (zoomShortcut === 'fit') {
+        e.preventDefault()
+        if (focusZoomEnabled && focusZoomPhase === 'draw') cancelFocusDraw?.()
+        else if (focusZoomEnabled && focusZoomPhase === 'active') clearFocusZoom?.()
+        clearPinchZoom?.()
+        return
+      }
+
+      if ((zoomShortcut === 'in' || zoomShortcut === 'out') && stepPinchZoom) {
+        e.preventDefault()
+        stepPinchZoom(zoomShortcut === 'in' ? 1 : -1)
+        return
+      }
+
       if (keyLower === 'z' && focusZoomEnabled) {
         e.preventDefault()
         toggleFocusZoom?.()
@@ -944,5 +966,13 @@ export function useBookOverlayKeyboardShortcuts({
     getActiveAnnotationRef,
     studentRewardBurst,
     onToggleBrowserFullscreen,
+    focusZoomPhase,
+    focusZoomEnabled,
+    toggleFocusZoom,
+    clearFocusZoom,
+    cancelFocusDraw,
+    pinchZoomActive,
+    clearPinchZoom,
+    stepPinchZoom,
   ])
 }

@@ -15,7 +15,14 @@ export type StudentProfileTab =
   | 'info'
 
 /** Sections on the teacher student home (`/students/[id]`). */
-export type StudentHomeSection = 'now' | 'classes' | 'curriculum' | 'words' | 'payments' | 'info'
+export type StudentHomeSection =
+  | 'now'
+  | 'classes'
+  | 'curriculum'
+  | 'profile'
+  | 'words'
+  | 'payments'
+  | 'info'
 
 /**
  * Resolved billing agreement for the Payments section.

@@ -1,4 +1,12 @@
 import type { BookLessonPartTag } from '@/lib/books/types'
+import type { ClassPlanItem } from '@/lib/students/class-plan-item'
+import type { HomeworkOutcome, HomeworkPolicy, HomeworkReviewQueueState } from '@/lib/students/homework'
+import type {
+  StudentEnglishLevel,
+  StudentFocusArea,
+  StudentLearningProgram,
+  StudentObservation,
+} from '@/lib/students/learning-profile'
 
 export interface QuizQuestion {
   id: string
@@ -185,7 +193,16 @@ export interface StudentClassSession {
     createdAt: string
   }>
   teacherNotes?: string
-  /** Structured lesson outline blocks (time bands). */
+  /**
+   * Canonical class plan rows (stable ids + status). Source of truth for planning,
+   * end-of-class confirmation, and carry-over. Prefer this over `prepTimeBlocks`.
+   */
+  planItems?: ClassPlanItem[]
+  /**
+   * Compatibility projection of `planItems` for the existing prep outline UI.
+   * When both are present after sanitize/save, `planItems` wins and this mirrors it.
+   * @deprecated Prefer `planItems`; kept so Classes-tab prep editors keep working.
+   */
   prepTimeBlocks?: Array<{
     id: string
     label: string
@@ -238,6 +255,17 @@ export interface StudentClassSession {
   extendedMinutesTotal?: number
   /** When the teacher confirmed End class (ISO). */
   classEndedAt?: string
+  /**
+   * When the teacher finished this class from the end-of-class plan review.
+   * Absent after hard auto-end, and absent on classes completed before this field existed.
+   */
+  planReviewCompletedAt?: string
+  /**
+   * Homework decision from the END CLASS dialog.
+   * Absent after hard auto-end, and absent on classes finished before this field existed.
+   * Absence means the choice was not recorded. It does not mean no homework.
+   */
+  homeworkOutcome?: HomeworkOutcome
   /** Short recap after class (separate from prep `teacherNotes`). */
   classEndNote?: string
   /**
@@ -285,6 +313,22 @@ export interface StudentRecord {
   /** Optional cover/banner image URL (local `/student-covers/...`). */
   coverPhotoUrl?: string
   note?: string
+  /**
+   * How homework usually works for this student.
+   * Missing means optional. Do not write that default onto existing students.
+   */
+  homeworkPolicy?: HomeworkPolicy
+  /**
+   * The teacher's pick of series and grade for this student's one main Learning Program.
+   * Missing means it is read from the assigned books. Do not write a default.
+   */
+  learningProgram?: StudentLearningProgram
+  /** Current English level (CEFR step plus an optional note). Missing means not set. */
+  englishLevel?: StudentEnglishLevel
+  /** Teacher-written statements about this learner. Missing means none. */
+  learningObservations?: StudentObservation[]
+  /** What needs attention now. Active, then resolved or removed. Missing means none. */
+  focusAreas?: StudentFocusArea[]
   className?: string
   /**
    * IANA timezone for class times (secondary clock + weekly slot anchor).
@@ -362,6 +406,18 @@ export interface StudentRecord {
   }>
   /** Scheduled class sessions for this student (teacher planning flow). */
   scheduledClasses?: StudentClassSession[]
+  /**
+   * Plan rows from a reviewed class that had no later planned session yet.
+   * The next created session receives each row once.
+   */
+  pendingPlanCarryOver?: ClassPlanItem[]
+  /**
+   * Whether outstanding homework is still brought into a later class.
+   * A missing id is still awaiting review. `postponed` waits for a later class.
+   * `dismissed` was removed or skipped permanently and is not inserted again.
+   * This is not the student result and does not mark the assignment reviewed.
+   */
+  homeworkReviewQueue?: Record<string, HomeworkReviewQueueState>
   /** Teacher-managed practice word list (thin word review; not full Phase 4 bank). */
   wordReviewEntries?: StudentWordReviewEntry[]
   /** Lowercase word keys hidden from review lists and prep signals. */

@@ -1,6 +1,7 @@
 'use client'
 
 import { Plus, Trash2 } from 'lucide-react'
+import { HomeworkReviewPanel } from '@/components/students/homework-review-panel'
 import { Button } from '@/components/ui/button'
 import {
   clampClassDurationMin,
@@ -23,6 +24,7 @@ import { cn } from '@/lib/utils'
 
 interface ClassPrepOutlineEditorProps {
   session: StudentClassSessionView
+  studentId?: string
   blocks: ClassPrepTimeBlock[]
   viewMode: ClassPrepOutlineViewMode
   onViewModeChange: (mode: ClassPrepOutlineViewMode) => void
@@ -99,6 +101,7 @@ function PrepDurationBudget({
 
 export function ClassPrepOutlineEditor({
   session,
+  studentId,
   blocks,
   viewMode,
   onViewModeChange,
@@ -201,6 +204,9 @@ export function ClassPrepOutlineEditor({
                   <span className="shrink-0 rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
                     {formatPrepMinuteRange(block.startMin, block.endMin)}
                   </span>
+                  {session.planItems?.some((item) => item.id === block.id && item.carriedFromSessionId) ? (
+                    <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Carried over</span>
+                  ) : null}
                   <input
                     className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-background px-2 py-1 text-sm font-medium text-foreground"
                     value={block.label}
@@ -274,6 +280,20 @@ export function ClassPrepOutlineEditor({
                     />
                   </div>
                 )}
+                {studentId
+                  ? (() => {
+                      const review = session.planItems?.find(
+                        (item) => item.id === block.id && item.source === 'homework_review' && item.homeworkAssignmentId,
+                      )
+                      return review?.homeworkAssignmentId ? (
+                        <HomeworkReviewPanel
+                          studentId={studentId}
+                          sessionId={session.id}
+                          assignmentId={review.homeworkAssignmentId}
+                        />
+                      ) : null
+                    })()
+                  : null}
               </div>
               <Button
                 type="button"

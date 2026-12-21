@@ -53,8 +53,6 @@ import { getSharedScreenHighlightIssues } from '@/lib/lesson-coach/issue-reveal'
 import { useCoachTextFieldAssist } from '@/lib/lesson-coach/use-coach-text-field-assist'
 import { useLessonCoachSyncData } from '@/lib/lesson-coach/lesson-coach-sync-context'
 import { WritingAssistGhostUi } from '@/components/writing-assist/writing-assist-ghost-hint'
-import { WritingAssistSpellMirror } from '@/components/writing-assist/writing-assist-spell-mirror'
-import { useSpellMarkerSpans } from '@/lib/writing-assist/use-spell-marker-spans'
 import { GHOST_MIN_PARTIAL_LENGTH } from '@/lib/writing-assist/ghost-complete'
 import {
   annotationTextFontFamily,
@@ -65,6 +63,7 @@ import {
   isTranslationChipText,
   TRANSLATION_CHIP_EDIT_SHADOW,
   TRANSLATION_CHIP_PREVIEW_CLASS,
+  translationChipLookForFill,
   translationChipPreviewStyle,
 } from '@/lib/translate/place-translation-chip'
 import {
@@ -730,6 +729,9 @@ function EditableBlock({
   const textDecoration: CSSProperties['textDecoration'] =
     cmd.kind === 'text' && cmd.underline ? 'underline' : undefined
   const translationChip = cmd.kind === 'text' && isTranslationChipText(cmd)
+  const translationChipLook = translationChip
+    ? translationChipLookForFill(cmd.kind === 'text' ? cmd.fillColor : undefined)
+    : undefined
   const glossFontSizePx = Math.max(10, Math.round(fs * 0.58))
   const showGlosses = hasGlosses
   const glossSurfaceBg =
@@ -833,7 +835,6 @@ function EditableBlock({
     ghostPartial,
     ghostCandidates,
     ghostIndex,
-    spellMirrorEnabled,
     onFieldFocus,
     onFieldBlur,
   } = useCoachTextFieldAssist({
@@ -1067,7 +1068,6 @@ function EditableBlock({
   ])
 
   const chrome = useDictationChromeForField(coachField, local)
-  const spellSpans = useSpellMarkerSpans(local, spellMirrorEnabled && canEdit)
   const grammarMirrorShowsInk = chrome.showMirror && canEdit && !textSelectionActive
 
   const syncTextSelectionFromField = useCallback((el: HTMLTextAreaElement) => {
@@ -1193,17 +1193,6 @@ function EditableBlock({
       textVariant === 'filled' && showTextarea && filledFieldWidthPx != null
         ? { ...mirrorForLabel, width: filledFieldWidthPx, maxWidth: pageMaxWidthPx }
         : mirrorForLabel
-    const filledSpellMirrorStyle: CSSProperties =
-      textVariant === 'filled' && showTextarea && filledFieldWidthPx != null
-        ? {
-            ...filledInkLayerStyle,
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            width: filledFieldWidthPx,
-            maxWidth: pageMaxWidthPx,
-          }
-        : filledInkLayerStyle
 
     return (
       <div
@@ -1287,7 +1276,7 @@ function EditableBlock({
               }
             >
               {translationChip && !showTextarea ? (
-                <span className={TRANSLATION_CHIP_PREVIEW_CLASS} style={translationChipPreviewStyle(fs)}>
+                <span className={TRANSLATION_CHIP_PREVIEW_CLASS} style={translationChipPreviewStyle(fs, { look: translationChipLook })}>
                   {cmd.text}
                 </span>
               ) : textVariant === 'filled' && fillHex ? (
@@ -1316,16 +1305,13 @@ function EditableBlock({
                       rowMinPx={rowMinPx}
                       textAlign={cmd.textAlign}
                       roundedClassName={translationChip ? 'rounded-md' : 'rounded-sm'}
-                      boxShadow={translationChip ? TRANSLATION_CHIP_EDIT_SHADOW : undefined}
+                      boxShadow={
+                        translationChip
+                          ? (translationChipLook?.editShadow ?? TRANSLATION_CHIP_EDIT_SHADOW)
+                          : undefined
+                      }
                     />
                   </div>
-                  {canEdit ? (
-                    <WritingAssistSpellMirror
-                      text={local}
-                      spans={spellSpans}
-                      style={filledSpellMirrorStyle}
-                    />
-                  ) : null}
                   {showTextarea ? (
                     <div className={cn('relative', showGlosses && 'overflow-visible')}>
                       <textarea
@@ -1438,13 +1424,6 @@ function EditableBlock({
                 </div>
               ) : (
                 <>
-                  {canEdit ? (
-                    <WritingAssistSpellMirror
-                      text={local}
-                      spans={spellSpans}
-                      style={mirrorForLabel}
-                    />
-                  ) : null}
                   {showTextarea ? (
                     <div
                       className={cn(
@@ -1553,6 +1532,8 @@ function EditableBlock({
                       partial={ghostPartial}
                       candidates={ghostCandidates}
                       candidateIndex={ghostIndex}
+                      showInlineGhost={false}
+                      minCandidatesForStrip={1}
                       mirrorStyle={mirrorForLabel}
                     />
                   ) : null}
@@ -1643,13 +1624,6 @@ function EditableBlock({
     >
       {isBubbleSticky ? (
         <>
-          {canEdit ? (
-            <WritingAssistSpellMirror
-              text={local}
-              spans={spellSpans}
-              style={stickyBodyMirrorStyle}
-            />
-          ) : null}
           {showTextarea ? (
             <>
               <textarea
@@ -1745,6 +1719,8 @@ function EditableBlock({
               partial={ghostPartial}
               candidates={ghostCandidates}
               candidateIndex={ghostIndex}
+              showInlineGhost={false}
+              minCandidatesForStrip={1}
               mirrorStyle={stickyBodyMirrorStyle}
               stripClassName="-top-7"
             />
@@ -1757,13 +1733,6 @@ function EditableBlock({
           showGlosses && 'overflow-visible',
         )}
       >
-        {canEdit ? (
-          <WritingAssistSpellMirror
-            text={local}
-            spans={spellSpans}
-            style={stickyBodyMirrorStyle}
-          />
-        ) : null}
       {showTextarea ? (
         <div className={cn('relative w-full', showGlosses && 'overflow-visible')}>
           <textarea
@@ -1868,6 +1837,8 @@ function EditableBlock({
           partial={ghostPartial}
           candidates={ghostCandidates}
           candidateIndex={ghostIndex}
+          showInlineGhost={false}
+          minCandidatesForStrip={1}
           mirrorStyle={stickyBodyMirrorStyle}
           stripClassName="-top-7"
         />

@@ -25,6 +25,7 @@ import {
   classroomHomeShouldShowStreak,
   type ClassroomHomeLastTime as ClassroomHomeLastTimeData,
 } from '@/lib/students/classroom-home-continuity'
+import type { ClassroomDeck, DeckRowTarget } from '@/lib/students/classroom-deck'
 import {
   classroomHomeReviewHasExtras,
   type ClassroomHomeReview,
@@ -75,6 +76,9 @@ interface SimpleBookLaunchShellProps {
     lines: ClassroomHomeGoalLine[]
   } | null
   lastTime?: ClassroomHomeLastTimeData | null
+  /** Desk: done last time + planned for today, from real plan items. */
+  deck?: ClassroomDeck | null
+  onOpenDeckTarget?: (target: DeckRowTarget) => void
   /** Soft vault tiles for WELCOME (picture + word). */
   softWords?: readonly WelcomeSoftWordTile[] | null
   streakCount?: number
@@ -226,6 +230,8 @@ export function SimpleBookLaunchShell({
   exitLabel = 'Exit',
   todayLesson = null,
   lastTime: _lastTime = null,
+  deck = null,
+  onOpenDeckTarget,
   softWords = null,
   streakCount = 0,
   review = null,
@@ -253,6 +259,8 @@ export function SimpleBookLaunchShell({
       if (e.defaultPrevented) return
       if (isBookOverlayKeyboardTypingTarget()) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      /** A sheet over the desk (e.g. Homework Review) owns the keyboard. */
+      if (document.querySelector('[data-book-overlay-modal]')) return
 
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
 
@@ -361,6 +369,8 @@ export function SimpleBookLaunchShell({
           showFirstClassWelcome={showFirstClassWelcome}
           softWords={softWordTiles}
           todayLine={todayLine}
+          deck={deck}
+          onOpenDeckTarget={onOpenDeckTarget}
           surface={welcomeSurface}
           onSurfaceChange={onWelcomeSurfaceChange}
           letterMode={welcomeLetterMode}
@@ -416,6 +426,8 @@ export function SimpleBookLaunchShell({
           showFirstClassWelcome={showFirstClassWelcome}
           softWords={softWordTiles}
           todayLine={todayLine}
+          deck={deck}
+          onOpenDeckTarget={onOpenDeckTarget}
           surface={welcomeSurface}
           onSurfaceChange={onWelcomeSurfaceChange}
           editable

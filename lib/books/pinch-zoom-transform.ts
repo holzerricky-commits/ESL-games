@@ -1,6 +1,8 @@
 /** App-owned pinch zoom on the book spread (replaces browser visual-viewport pinch). */
 /** Resting “fit the reading area” scale — reset / page-turn target. */
 export const BOOK_PINCH_ZOOM_FIT_SCALE = 1
+/** Zooming out below this (but above fit) snaps to fit so you never get stuck at ~105%. */
+export const BOOK_PINCH_ZOOM_FIT_SNAP_OUT_SCALE = 1.1
 /** Mild shrink below fit (desk breathing room). Do not go much lower for screen-share readability. */
 export const BOOK_PINCH_ZOOM_MIN_SCALE = 0.75
 export const BOOK_PINCH_ZOOM_MAX_SCALE = 3
@@ -131,6 +133,15 @@ export function applyPinchZoomWheelAtClient(args: {
 
   /** Snap to exact fit when a step lands very near resting size (keeps % button/chrome clean). */
   if (Math.abs(newScale - BOOK_PINCH_ZOOM_FIT_SCALE) < 0.02) {
+    return defaultPinchZoomState()
+  }
+
+  /** Pinching out and ending just above fit (e.g. 105%) → land exactly on fit. */
+  if (
+    newScale < oldScale &&
+    newScale > BOOK_PINCH_ZOOM_FIT_SCALE &&
+    newScale < BOOK_PINCH_ZOOM_FIT_SNAP_OUT_SCALE
+  ) {
     return defaultPinchZoomState()
   }
 

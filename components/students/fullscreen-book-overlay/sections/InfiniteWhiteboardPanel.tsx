@@ -445,7 +445,7 @@ export function InfiniteWhiteboardPanel({
       if (onAdoptTextCreationPrefsFromSelectedText) {
         const texts = store
           .getState()
-          .commands.filter(
+          .doc.commands.filter(
             (c): c is TextAnnotationCommand => c.kind === 'text' && ids.has(c.id),
           )
         onAdoptTextCreationPrefsFromSelectedText(texts)
@@ -539,8 +539,19 @@ export function InfiniteWhiteboardPanel({
       const ids = store.getState().selectedIds
       store.patchCommands((cmds) => patchSelectedTextCommands(cmds, ids, partial))
       onAdoptTextCreationPrefsFromStyle?.(partial)
+      if (partial.fontSizeNorm != null && onAdoptTextCreationPrefsFromSelectedText) {
+        // Size control on a selected chip: remember it like a drag-resize would.
+        const selected = new Set(ids)
+        onAdoptTextCreationPrefsFromSelectedText(
+          store
+            .getState()
+            .doc.commands.filter(
+              (c): c is TextAnnotationCommand => c.kind === 'text' && selected.has(c.id),
+            ),
+        )
+      }
     },
-    [whiteboardSessionStoreRef, onAdoptTextCreationPrefsFromStyle],
+    [whiteboardSessionStoreRef, onAdoptTextCreationPrefsFromStyle, onAdoptTextCreationPrefsFromSelectedText],
   )
 
   const patchWhiteboardSessionStickySelected = useCallback(

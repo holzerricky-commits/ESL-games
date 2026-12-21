@@ -19,8 +19,11 @@ import {
   handleContentEditableTriggerAutocorrect,
   handleTextareaBackspaceUndo,
   handleTextareaTriggerAutocorrect,
+  replaceTextareaTextUndoable,
   setTextareaValueAndCaret,
 } from '@/lib/writing-assist/caret-text'
+import { planGhostAccept } from '@/lib/writing-assist/accept-ghost'
+import { getPartialWordAtCaret } from '@/lib/writing-assist/ghost-complete'
 import { setWritingAssistGhostTabActive } from '@/lib/writing-assist/tab-active'
 import { useWritingAssistContext } from '@/lib/writing-assist/writing-assist-context'
 
@@ -98,23 +101,31 @@ export function useWritingAssist() {
       onAfterChange?: () => void,
     ) => {
       if (!activeGhost?.suffix) return false
-      const caret = el.selectionStart
-      const current = el.value
+      // Suggestions update on a short debounce; never apply one computed for older text.
+      if (getPartialWordAtCaret(el.value, el.selectionStart) !== ghostPartial) return false
       const insert = activeGhost.suffix
-      const next = current.slice(0, caret) + insert + current.slice(caret)
-      const newCaret = caret + insert.length
-      setValue(next)
+      // Behaves like typing the word + a space, so the next word can follow right away.
+      const accepted = planGhostAccept(el.value, el.selectionStart, el.selectionEnd, insert, suggest)
       registerSessionTokens(insert)
-      lastCorrectionRef.current = null
       clearGhost()
-      queueMicrotask(() => {
-        setTextareaValueAndCaret(el, next, newCaret)
+      // Preferred: go through the browser's editing pipeline so Ctrl+Z undoes the accept.
+      // Its `input` event updates the controlled field by itself.
+      if (replaceTextareaTextUndoable(el, accepted.text, accepted.caret)) {
+        lastCorrectionRef.current = accepted.last
         onAfterChange?.()
-        updateGhostFromText(next, newCaret)
+        flushGhostFromText(accepted.text, accepted.caret)
+        return true
+      }
+      setValue(accepted.text)
+      lastCorrectionRef.current = accepted.last
+      queueMicrotask(() => {
+        setTextareaValueAndCaret(el, accepted.text, accepted.caret)
+        onAfterChange?.()
+        flushGhostFromText(accepted.text, accepted.caret)
       })
       return true
     },
-    [activeGhost, registerSessionTokens, clearGhost, updateGhostFromText],
+    [activeGhost, ghostPartial, suggest, registerSessionTokens, clearGhost, flushGhostFromText],
   )
 
   const refreshGhostAfterWordBoundary = useCallback(
@@ -277,7 +288,8 @@ export function useWritingAssist() {
         if (e.key === 'Tab' && activeGhost?.suffix) {
           e.preventDefault()
           e.stopPropagation()
-          const insert = activeGhost.suffix
+          const atEnd = getContentEditableCaretOffset(root) >= getContentEditablePlainText(root).length
+          const insert = atEnd ? `${activeGhost.suffix} ` : activeGhost.suffix
           document.execCommand('insertText', false, insert)
           registerSessionTokens(insert)
           lastCorrectionRef.current = null

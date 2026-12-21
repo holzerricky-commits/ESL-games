@@ -1,6 +1,7 @@
 import { readFile, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import { MAX_VAULT_PICTURE_BYTES } from '@/lib/lesson-vault/picture-backup'
 import { listCardFiles, vaultDirFor, writeVaultPictureFile } from '@/lib/lesson-vault/picture-disk-server'
 import {
@@ -14,6 +15,8 @@ import {
 export const runtime = 'nodejs'
 
 export async function GET(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   const studentId = req.nextUrl.searchParams.get('studentId') ?? ''
   const cardId = req.nextUrl.searchParams.get('cardId') ?? ''
   if (!isSafeVaultOwnerId(studentId) || !isSafeVaultCardId(cardId)) {
@@ -34,6 +37,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   const studentId = req.nextUrl.searchParams.get('studentId') ?? ''
   const cardId = req.nextUrl.searchParams.get('cardId') ?? ''
   if (!isSafeVaultOwnerId(studentId) || !isSafeVaultCardId(cardId)) {
@@ -44,10 +49,12 @@ export async function DELETE(req: NextRequest) {
   for (const name of await listCardFiles(dir, cardId)) {
     await unlink(path.join(dir, name)).catch(() => {})
   }
-  return NextResponse.json({ ok: true })
+  return jsonWithDurableDisk({ ok: true })
 }
 
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   let form: FormData
   try {
     form = await req.formData()
@@ -76,5 +83,5 @@ export async function POST(req: NextRequest) {
   if (!dir) return NextResponse.json({ error: 'Invalid path.' }, { status: 400 })
   await writeVaultPictureFile(dir, cardId, new Uint8Array(await file.arrayBuffer()), ext)
 
-  return NextResponse.json({ ok: true, url: vaultPictureUrl(studentId, cardId, Date.now()) })
+  return jsonWithDurableDisk({ ok: true, url: vaultPictureUrl(studentId, cardId, Date.now()) })
 }

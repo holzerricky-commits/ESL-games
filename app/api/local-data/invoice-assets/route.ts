@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import {
   copyTeacherAssetsForInvoice,
   readTeacherPaymentProfileFromDisk,
@@ -8,6 +9,8 @@ export const runtime = 'nodejs'
 
 /** Freeze live signature + QR into invoice-assets/{number}/. */
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   let body: unknown
   try {
     body = await req.json()
@@ -29,7 +32,7 @@ export async function POST(req: NextRequest) {
       signaturePath: profile.signaturePath,
       alipayQrPath: profile.alipayQrPath,
     })
-    return NextResponse.json({
+    return jsonWithDurableDisk({
       ok: true,
       signatureAssetPath: assets.signatureAssetPath,
       alipayQrAssetPath: assets.alipayQrAssetPath,

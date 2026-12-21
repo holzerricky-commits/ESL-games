@@ -1979,8 +1979,19 @@ export function BookCanvasStage({
       const ids = store.getState().selectedIds
       store.patchCommands((cmds) => patchSelectedTextCommands(cmds, ids, partial))
       onAdoptTextCreationPrefsFromStyle?.(partial)
+      if (partial.fontSizeNorm != null && onAdoptTextCreationPrefsFromSelectedText) {
+        // Size control on a selected chip: remember it like a drag-resize would.
+        const selected = new Set(ids)
+        onAdoptTextCreationPrefsFromSelectedText(
+          store
+            .getState()
+            .doc.commands.filter(
+              (c): c is TextAnnotationCommand => c.kind === 'text' && selected.has(c.id),
+            ),
+        )
+      }
     },
-    [onAdoptTextCreationPrefsFromStyle],
+    [onAdoptTextCreationPrefsFromStyle, onAdoptTextCreationPrefsFromSelectedText],
   )
 
   const patchSpreadSessionStickySelected = useCallback((partial: Partial<StickyAnnotationCommand>) => {
@@ -2160,7 +2171,7 @@ export function BookCanvasStage({
       if (onAdoptTextCreationPrefsFromSelectedText) {
         const texts = store
           .getState()
-          .commands.filter(
+          .doc.commands.filter(
             (c): c is TextAnnotationCommand => c.kind === 'text' && ids.has(c.id),
           )
         onAdoptTextCreationPrefsFromSelectedText(texts)

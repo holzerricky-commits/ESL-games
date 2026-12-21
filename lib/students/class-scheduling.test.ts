@@ -1648,6 +1648,138 @@ describe('weekly schedule slots and rolling generation', () => {
     expect(row?.plannedVocabulary).toEqual(['athlete', 'soar'])
   })
 
+  it('updateStudentClassPrep persists planItems with stable ids and keeps them across edits', () => {
+    saveStudents([seedStudent({ id: 'student-1' })])
+    saveTeacherWeeklyScheduleConfig({
+      workingDays: [1, 2, 3, 4, 5],
+      startMinute: 9 * 60,
+      endMinute: 17 * 60,
+      slotMinutes: 30,
+    })
+    const day = new Date()
+    day.setHours(0, 0, 0, 0)
+    while (day.getDay() === 0 || day.getDay() === 6) {
+      day.setDate(day.getDate() + 1)
+    }
+    const created = createOneOffClassSession('student-1', day, 16 * 60, 50)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    expect(
+      updateStudentClassPrep('student-1', created.session.id, {
+        prepTimeBlocks: [
+          {
+            id: 'block-synonyms',
+            label: 'Synonyms',
+            minutes: 10,
+            objective: 'Practice pairs',
+            activityType: 'practice',
+          },
+          {
+            id: 'block-story',
+            label: 'Story',
+            minutes: 20,
+            objective: 'Read',
+            activityType: 'guided-practice',
+          },
+        ],
+      }).ok,
+    ).toBe(true)
+
+    const afterSave = getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)
+    expect(afterSave?.planItems?.map((row) => row.id)).toEqual(['block-synonyms', 'block-story'])
+    expect(afterSave?.prepTimeBlocks?.map((row) => row.id)).toEqual(['block-synonyms', 'block-story'])
+    expect(afterSave?.planItems?.[0]?.status).toBe('not_started')
+
+    // Simulate a status that A3 will write later — must survive prep outline edits.
+    const students = getStudents()
+    const raw = students.find((s) => s.id === 'student-1')
+    expect(raw).toBeTruthy()
+    if (!raw) return
+    saveStudents([
+      {
+        ...raw,
+        scheduledClasses: (raw.scheduledClasses ?? []).map((session) =>
+          session.id === created.session.id
+            ? {
+                ...session,
+                planItems: (session.planItems ?? []).map((item) =>
+                  item.id === 'block-synonyms' ? { ...item, status: 'in_progress' as const } : item,
+                ),
+              }
+            : session,
+        ),
+      },
+    ])
+
+    expect(
+      updateStudentClassPrep('student-1', created.session.id, {
+        prepTimeBlocks: [
+          {
+            id: 'block-story',
+            label: 'Story',
+            minutes: 22,
+            objective: 'Read',
+            activityType: 'guided-practice',
+          },
+          {
+            id: 'block-synonyms',
+            label: 'Synonyms',
+            minutes: 10,
+            objective: 'Practice pairs',
+            activityType: 'practice',
+          },
+        ],
+      }).ok,
+    ).toBe(true)
+
+    const afterReorder = getStudentScheduledClasses('student-1').find((s) => s.id === created.session.id)
+    expect(afterReorder?.planItems?.map((row) => row.id)).toEqual(['block-story', 'block-synonyms'])
+    expect(afterReorder?.planItems?.find((row) => row.id === 'block-synonyms')?.status).toBe('in_progress')
+  })
+
+  it('sanitize adapts legacy prepTimeBlocks-only sessions without minting new ids', () => {
+    saveStudents([
+      seedStudent({
+        id: 'student-1',
+        scheduledClasses: [
+          {
+            id: 'class-legacy',
+            title: 'Legacy class',
+            scheduledFor: new Date(2026, 6, 6, 10, 0, 0, 0).toISOString(),
+            durationMin: 50,
+            status: 'prepared',
+            goals: [],
+            activities: [],
+            plannedVocabulary: [],
+            introducedWords: [],
+            practicedWords: [],
+            reviewedWords: [],
+            learnedWords: [],
+            prepTimeBlocks: [
+              {
+                id: 'legacy-a',
+                label: 'Warm-up',
+                minutes: 5,
+                objective: 'Review',
+                activityType: 'review',
+              },
+            ],
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    ])
+
+    const row = getStudentScheduledClasses('student-1').find((s) => s.id === 'class-legacy')
+    expect(row?.planItems?.map((item) => item.id)).toEqual(['legacy-a'])
+    expect(row?.prepTimeBlocks?.map((block) => block.id)).toEqual(['legacy-a'])
+
+    const again = getStudentScheduledClasses('student-1').find((s) => s.id === 'class-legacy')
+    expect(again?.planItems?.map((item) => item.id)).toEqual(['legacy-a'])
+  })
+
   it('extendStudentClassSession adds overtime up to +15 and persists across reload', () => {
     saveStudents([seedStudent({ id: 'student-1' })])
     saveTeacherWeeklyScheduleConfig({

@@ -13,6 +13,10 @@ export const teacherDialogDescriptionClass = 'text-[13px]'
 export const teacherPrimaryBtnClass =
   'h-9 rounded-md px-3.5 text-[13px] font-semibold tracking-tight shadow-none'
 
+/** Enter / continue a class. Same size as the other class actions. */
+export const teacherEnterBtnClass =
+  'h-9 rounded-md bg-[var(--brand-green)] px-3.5 text-[13px] font-semibold tracking-tight text-white shadow-none hover:bg-[var(--brand-green-bright)]'
+
 export const teacherQuietBtnClass =
   'h-9 rounded-md border-0 bg-[var(--surface-3)] px-3.5 text-[13px] font-semibold tracking-tight text-foreground shadow-none hover:bg-[var(--surface-4)] hover:text-foreground'
 

@@ -67,12 +67,17 @@ import { useWritableTextTranslateSelection } from './hooks/useWritableTextTransl
 import { WritableTextGlossReviewProvider } from './writable-text-gloss-review-context'
 import { appendTextGlossToCommands } from '@/lib/books/text-gloss'
 import {
-  TRANSLATION_CHIP_FILL,
   TRANSLATION_CHIP_FONT_ID,
-  TRANSLATION_CHIP_TEXT,
-  translationChipFontSizeNorm,
+  translationChipLayoutFontPx,
+  translationChipLookById,
+  translationChipOuterHeightPx,
   translationChipPlacementNorm,
+  translationChipSurfaceMetricsFromElement,
 } from '@/lib/translate/place-translation-chip'
+import {
+  loadTranslationChipLookId,
+  loadTranslationChipFontSizeNorm,
+} from '@/lib/translate/translation-chip-prefs'
 import { newAnnotationId } from '@/components/students/book-page-annotation-layer/helpers'
 import type { TextAnnotationCommand } from '@/lib/books/annotation-command-types'
 import { fetchPlacedImageAsFile } from '@/lib/board-image-import-client'
@@ -810,7 +815,11 @@ export function FullscreenBookOverlayView({
           toast.error('Could not place the word — open the board and try again.')
           return
         }
-        const fontSizeNorm = translationChipFontSizeNorm(rect.height)
+        // Size is a fraction of the surface's layout height, so the committed chip matches
+        // the drag ghost (drawn at layout px × the surface's screen scale).
+        const metrics = translationChipSurfaceMetricsFromElement(content)
+        const fontSizeNorm = loadTranslationChipFontSizeNorm()
+        const look = translationChipLookById(loadTranslationChipLookId())
         const placement = translationChipPlacementNorm({
           clientX,
           clientY,
@@ -818,6 +827,10 @@ export function FullscreenBookOverlayView({
           spreadTopPx: rect.top,
           spreadWidthPx: rect.width,
           spreadHeightPx: rect.height,
+          chipHeightPx:
+            translationChipOuterHeightPx(
+              translationChipLayoutFontPx(fontSizeNorm, metrics.layoutHeightPx),
+            ) * metrics.scale,
         })
         const cmd: TextAnnotationCommand = {
           kind: 'text',
@@ -828,9 +841,9 @@ export function FullscreenBookOverlayView({
           text,
           fontSizeNorm,
           fontId: TRANSLATION_CHIP_FONT_ID,
-          color: TRANSLATION_CHIP_TEXT,
+          color: look.text,
           visualStyle: 'filled',
-          fillColor: TRANSLATION_CHIP_FILL,
+          fillColor: look.fill,
         }
         store.appendCommand(cmd)
         return
@@ -854,7 +867,9 @@ export function FullscreenBookOverlayView({
         return
       }
 
-      const fontSizeNorm = translationChipFontSizeNorm(spreadHeightPx)
+      const metrics = translationChipSurfaceMetricsFromElement(leftEl)
+      const fontSizeNorm = loadTranslationChipFontSizeNorm()
+      const look = translationChipLookById(loadTranslationChipLookId())
       const placement = translationChipPlacementNorm({
         clientX,
         clientY,
@@ -862,6 +877,10 @@ export function FullscreenBookOverlayView({
         spreadTopPx: leftRect.top,
         spreadWidthPx,
         spreadHeightPx,
+        chipHeightPx:
+          translationChipOuterHeightPx(
+            translationChipLayoutFontPx(fontSizeNorm, metrics.layoutHeightPx),
+          ) * metrics.scale,
       })
       const cmd: TextAnnotationCommand = {
         kind: 'text',
@@ -872,9 +891,9 @@ export function FullscreenBookOverlayView({
         text,
         fontSizeNorm,
         fontId: TRANSLATION_CHIP_FONT_ID,
-        color: TRANSLATION_CHIP_TEXT,
+        color: look.text,
         visualStyle: 'filled',
-        fillColor: TRANSLATION_CHIP_FILL,
+        fillColor: look.fill,
       }
       store.appendCommand(cmd)
     },

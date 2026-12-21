@@ -1,5 +1,6 @@
 import type { PenInkStyle } from '@/lib/books/pen-ink'
 import type { StampVariant } from '@/lib/books/annotation-command-types'
+import { TRANSLATION_CHIP_FILLS } from '@/lib/translate/place-translation-chip'
 
 /** White, gray, and black shared across annotation color pickers. */
 export const ANNOTATION_NEUTRAL_WHITE = '#ffffff'
@@ -336,9 +337,7 @@ const TEXT_FILL_COLOR_SET = new Set(
  * Must stay as-is on load — otherwise unknown hex falls through to white and
  * translation chips turn pale on the next class.
  */
-const RESERVED_TEXT_FILL_COLORS = new Set([
-  '#2a2a2e', // translate dock place-chip charcoal (TRANSLATION_CHIP_FILL)
-])
+const RESERVED_TEXT_FILL_COLORS = new Set<string>(TRANSLATION_CHIP_FILLS) // translate dock place-chip looks
 
 export function migrateTextFillColor(hex: string): string {
   const norm = hex.toLowerCase()

@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { SETTINGS_FIELD_CLASS, SettingsRow } from '@/components/settings/settings-primitives'
 import { isTeacherPaymentProfileComplete } from '@/lib/students/payment-invoice'
 import {
   fetchTeacherPaymentProfile,
@@ -13,10 +14,14 @@ import {
   type TeacherPaymentProfile,
 } from '@/lib/students/teacher-payment-client'
 
-const fieldClass =
-  'w-full rounded-xl border border-border bg-[var(--surface-3)] px-3 py-2 text-sm tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/25 disabled:opacity-60'
+const fieldClass = SETTINGS_FIELD_CLASS
+
+const uploadButtonClass =
+  'inline-flex h-9 cursor-pointer items-center rounded-md border border-input bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent'
 
 export function TeacherPaymentProfileSection() {
+  const nameId = useId()
+  const emailId = useId()
   const [teacherProfile, setTeacherProfile] = useState<TeacherPaymentProfile>({
     name: '',
     email: '',
@@ -88,128 +93,119 @@ export function TeacherPaymentProfileSection() {
     event.currentTarget.blur()
   }
 
+  const statusBadge = loaded ? (
+    profileComplete ? (
+      <Badge variant="secondary">Ready</Badge>
+    ) : (
+      <Badge variant="warning">Needed to issue</Badge>
+    )
+  ) : null
+
   return (
-    <section className="ui-section">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium text-foreground">Your payment details</h3>
-        {loaded ? (
-          profileComplete ? (
-            <Badge variant="secondary">Ready</Badge>
-          ) : (
-            <Badge variant="warning">Needed to issue</Badge>
-          )
+    <>
+      <SettingsRow
+        label="Payment profile"
+        description="One profile, printed on every invoice."
+      >
+        {statusBadge}
+      </SettingsRow>
+      <SettingsRow label="Name on the invoice" htmlFor={nameId}>
+        <input
+          id={nameId}
+          className={fieldClass}
+          value={teacherNameText}
+          autoComplete="name"
+          onFocus={() => {
+            teacherNameFocused.current = true
+          }}
+          onBlur={() => {
+            teacherNameFocused.current = false
+            void commitTeacherProfile({ name: teacherNameText })
+          }}
+          onChange={(event) => setTeacherNameText(event.target.value)}
+          onKeyDown={onEnterBlur}
+        />
+      </SettingsRow>
+      <SettingsRow label="Email" htmlFor={emailId}>
+        <input
+          id={emailId}
+          className={fieldClass}
+          type="email"
+          value={teacherEmailText}
+          autoComplete="email"
+          onFocus={() => {
+            teacherEmailFocused.current = true
+          }}
+          onBlur={() => {
+            teacherEmailFocused.current = false
+            void commitTeacherProfile({ email: teacherEmailText })
+          }}
+          onChange={(event) => setTeacherEmailText(event.target.value)}
+          onKeyDown={onEnterBlur}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Signature image"
+        description={teacherProfile.signaturePath ? 'Printed on every invoice.' : 'Not uploaded yet.'}
+      >
+        {teacherProfile.signaturePath ? (
+          // eslint-disable-next-line @next/next/no-img-element -- local teacher asset
+          <img
+            src={teacherProfile.signaturePath}
+            alt="Signature"
+            className="h-12 w-auto rounded-md bg-white object-contain p-1 ring-1 ring-border"
+          />
         ) : null}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Name, email, signature, and Alipay QR. One profile, printed on every invoice.
-      </p>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-muted-foreground">Name on the invoice</span>
+        <label className="inline-flex">
           <input
-            className={fieldClass}
-            value={teacherNameText}
-            autoComplete="name"
-            onFocus={() => {
-              teacherNameFocused.current = true
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              void onUploadTeacherAsset('signature', file)
+              event.target.value = ''
             }}
-            onBlur={() => {
-              teacherNameFocused.current = false
-              void commitTeacherProfile({ name: teacherNameText })
-            }}
-            onChange={(event) => setTeacherNameText(event.target.value)}
-            onKeyDown={onEnterBlur}
           />
+          <span className={uploadButtonClass}>{teacherProfile.signaturePath ? 'Replace' : 'Upload'}</span>
         </label>
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-muted-foreground">Email</span>
+        {teacherProfile.signaturePath ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => void onRemoveTeacherAsset('signature')}>
+            Remove
+          </Button>
+        ) : null}
+      </SettingsRow>
+      <SettingsRow
+        label="Alipay QR"
+        description={teacherProfile.alipayQrPath ? 'Printed on every invoice.' : 'Not uploaded yet.'}
+      >
+        {teacherProfile.alipayQrPath ? (
+          // eslint-disable-next-line @next/next/no-img-element -- local teacher asset
+          <img
+            src={teacherProfile.alipayQrPath}
+            alt="Alipay QR"
+            className="h-16 w-16 rounded-md bg-white object-contain p-1 ring-1 ring-border"
+          />
+        ) : null}
+        <label className="inline-flex">
           <input
-            className={fieldClass}
-            type="email"
-            value={teacherEmailText}
-            autoComplete="email"
-            onFocus={() => {
-              teacherEmailFocused.current = true
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              void onUploadTeacherAsset('alipay-qr', file)
+              event.target.value = ''
             }}
-            onBlur={() => {
-              teacherEmailFocused.current = false
-              void commitTeacherProfile({ email: teacherEmailText })
-            }}
-            onChange={(event) => setTeacherEmailText(event.target.value)}
-            onKeyDown={onEnterBlur}
           />
+          <span className={uploadButtonClass}>{teacherProfile.alipayQrPath ? 'Replace' : 'Upload'}</span>
         </label>
-        <div className="space-y-2">
-          <span className="text-xs font-medium text-muted-foreground">Signature image</span>
-          {teacherProfile.signaturePath ? (
-            // eslint-disable-next-line @next/next/no-img-element -- local teacher asset
-            <img
-              src={teacherProfile.signaturePath}
-              alt="Signature"
-              className="h-16 w-auto rounded-lg border border-border bg-white object-contain p-1"
-            />
-          ) : (
-            <p className="text-xs text-muted-foreground">Not uploaded yet.</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <label className="inline-flex">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null
-                  void onUploadTeacherAsset('signature', file)
-                  event.target.value = ''
-                }}
-              />
-              <span className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-background px-3 text-xs font-medium hover:bg-muted">
-                Upload
-              </span>
-            </label>
-            {teacherProfile.signaturePath ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => void onRemoveTeacherAsset('signature')}>
-                Remove
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <div className="space-y-2">
-          <span className="text-xs font-medium text-muted-foreground">Alipay QR</span>
-          {teacherProfile.alipayQrPath ? (
-            // eslint-disable-next-line @next/next/no-img-element -- local teacher asset
-            <img
-              src={teacherProfile.alipayQrPath}
-              alt="Alipay QR"
-              className="h-24 w-24 rounded-lg border border-border bg-white object-contain p-1"
-            />
-          ) : (
-            <p className="text-xs text-muted-foreground">Not uploaded yet.</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <label className="inline-flex">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null
-                  void onUploadTeacherAsset('alipay-qr', file)
-                  event.target.value = ''
-                }}
-              />
-              <span className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-background px-3 text-xs font-medium hover:bg-muted">
-                Upload
-              </span>
-            </label>
-            {teacherProfile.alipayQrPath ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => void onRemoveTeacherAsset('alipay-qr')}>
-                Remove
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </section>
+        {teacherProfile.alipayQrPath ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => void onRemoveTeacherAsset('alipay-qr')}>
+            Remove
+          </Button>
+        ) : null}
+      </SettingsRow>
+    </>
   )
 }

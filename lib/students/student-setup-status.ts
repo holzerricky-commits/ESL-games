@@ -20,6 +20,7 @@ const STUDENT_HOME_SECTIONS: StudentHomeSection[] = [
   'now',
   'classes',
   'curriculum',
+  'profile',
   'words',
   'payments',
   'info',

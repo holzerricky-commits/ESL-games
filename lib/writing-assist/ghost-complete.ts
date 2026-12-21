@@ -204,20 +204,28 @@ export function suggestNextWords(
     ngramIndex?: Map<string, { word: string; count: number }[]> | null
     text?: string
     caret?: number
+    /**
+     * Predict from the previous word alone (right after a space, or with 1 typed letter).
+     * Off by default so plain prefix completion keeps its 2-letter minimum.
+     */
+    allowNextWord?: boolean
   },
 ): GhostSuggestion[] {
   const prev = normalizeToken(prevWord)
   const prev2 = normalizeToken(options?.prev2Word ?? '')
   const part = partial.toLowerCase()
+  const belowPrefixMinimum = part.length < GHOST_MIN_PARTIAL_LENGTH
 
-  if (part.length < GHOST_MIN_PARTIAL_LENGTH) {
+  if (belowPrefixMinimum && !(options?.allowNextWord && prev)) {
     return []
   }
 
   const bucket = new Map<string, { score: number; source: CandidateSource }>()
 
-  for (const w of collectPrefixMatches(part, lessonWords, engine)) {
-    addScored(bucket, w, partial, lessonWords.has(w) ? 'lesson' : 'prefix', lessonWords, engine)
+  if (!belowPrefixMinimum) {
+    for (const w of collectPrefixMatches(part, lessonWords, engine)) {
+      addScored(bucket, w, partial, lessonWords.has(w) ? 'lesson' : 'prefix', lessonWords, engine)
+    }
   }
 
   const session = sessionBigrams.get(prev)

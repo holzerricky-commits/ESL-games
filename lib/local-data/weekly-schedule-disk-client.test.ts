@@ -12,6 +12,7 @@ import {
   __activateWeeklyScheduleDiskForTests,
   __resetWeeklyScheduleDiskClientForTests,
   hydrateWeeklyScheduleFromDisk,
+  isWeeklyScheduleDiskActive,
   WEEKLY_SLOT_ASSIGNMENTS_KEY,
 } from '@/lib/local-data/weekly-schedule-disk-client'
 import {
@@ -54,7 +55,11 @@ function mockBrowserStorage() {
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  const payload =
+    status >= 200 && status < 300 && body && typeof body === 'object' && !Array.isArray(body)
+      ? { ...(body as Record<string, unknown>), durableDisk: true }
+      : body
+  return new Response(JSON.stringify(payload), {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
@@ -184,6 +189,40 @@ describe('weekly schedule durability', () => {
     expect(getWeeklySlotAssignments().map((row) => row.id)).toEqual(['fresh-slot'])
     expect(localStorage.getItem(WEEKLY_SLOT_ASSIGNMENTS_KEY)).toBeNull()
     expect(puts.some((body) => JSON.stringify(body).includes('fresh-slot'))).toBe(true)
+  })
+
+  it('keeps the browser weekly time when the disk write does not confirm durable storage', async () => {
+    const fresh = slot('fresh-slot', 'student-1', new Date().toISOString())
+    const raw = JSON.stringify([fresh])
+    localStorage.setItem(WEEKLY_SLOT_ASSIGNMENTS_KEY, raw)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const href = String(url)
+        const method = init?.method ?? 'GET'
+        if (href.includes('/api/local-data/weekly-schedule') && method === 'PUT') {
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (href.includes('/api/local-data/students') && method === 'GET') {
+          return jsonResponse({ students: [seedStudent()] })
+        }
+        if (href.includes('/api/local-data/student-progress')) {
+          return jsonResponse({ progress: {} })
+        }
+        if (href.includes('/api/local-data/weekly-schedule')) {
+          return jsonResponse({ ok: true, config: null, assignments: [], exceptions: [] })
+        }
+        return jsonResponse({ ok: false }, 404)
+      }),
+    )
+
+    expect(await hydrateWeeklyScheduleFromDisk()).toBe(false)
+    expect(isWeeklyScheduleDiskActive()).toBe(false)
+    expect(localStorage.getItem(WEEKLY_SLOT_ASSIGNMENTS_KEY)).toBe(raw)
   })
 
   it('does not prune weekly times until the roster has loaded', () => {

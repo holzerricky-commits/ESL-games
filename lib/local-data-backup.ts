@@ -3,7 +3,11 @@
  * Session-only data (e.g. map viewport in sessionStorage) is not included.
  */
 
+import { readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import { LESSON_VAULT_PICTURES_BACKUP_KEY, parsePicturesBackup } from '@/lib/lesson-vault/picture-backup'
+import { CONTENT_PROGRESS_BROWSER_KEY } from '@/lib/students/content-progress'
+import { HOMEWORK_BROWSER_KEY } from '@/lib/students/homework'
+import { HOMEWORK_FILES_BACKUP_KEY } from '@/lib/students/homework-files'
 
 export const ESL_LOCAL_STORAGE_KEY_PATTERN = /^esl_[a-zA-Z0-9_:.-]+$/
 
@@ -60,6 +64,9 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       lessonVaultRes,
       lessonVaultPicturesRes,
       practiceSheetsRes,
+      contentProgressRes,
+      homeworkRes,
+      homeworkFilesRes,
     ] = await Promise.all([
       fetch('/api/local-data/students', { cache: 'no-store' }),
       fetch('/api/local-data/student-progress', { cache: 'no-store' }),
@@ -72,21 +79,21 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
       fetch('/api/local-data/lesson-vault', { cache: 'no-store' }),
       fetch('/api/local-data/lesson-vault/pictures', { cache: 'no-store' }),
       fetch('/api/local-data/practice-sheets', { cache: 'no-store' }),
+      fetch('/api/local-data/content-progress', { cache: 'no-store' }),
+      fetch('/api/local-data/homework', { cache: 'no-store' }),
+      fetch('/api/local-data/homework/files', { cache: 'no-store' }),
     ])
-    if (studentsRes.ok) {
-      const data = (await studentsRes.json()) as { students?: unknown[] }
-      if (Array.isArray(data.students)) {
-        payload.localStorage.esl_students = JSON.stringify(data.students)
-      }
+    const studentsData = await readDurableDiskJson(studentsRes)
+    if (studentsData && Array.isArray(studentsData.students)) {
+      payload.localStorage.esl_students = JSON.stringify(studentsData.students)
     }
-    if (progressRes.ok) {
-      const data = (await progressRes.json()) as { progress?: Record<string, unknown> }
-      if (data.progress && typeof data.progress === 'object') {
-        payload.localStorage.esl_student_progress = JSON.stringify(data.progress)
-      }
+    const progressData = await readDurableDiskJson(progressRes)
+    if (progressData?.progress && typeof progressData.progress === 'object' && !Array.isArray(progressData.progress)) {
+      payload.localStorage.esl_student_progress = JSON.stringify(progressData.progress)
     }
-    if (annotationsRes.ok) {
-      const data = (await annotationsRes.json()) as {
+    const annotationsData = await readDurableDiskJson(annotationsRes)
+    if (annotationsData) {
+      const data = annotationsData as {
         annotations?: unknown
         spreadSessions?: unknown
         whiteboardSessions?: unknown
@@ -101,8 +108,9 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
         payload.localStorage[BACKUP_WHITEBOARD_SESSIONS_KEY] = JSON.stringify(data.whiteboardSessions)
       }
     }
-    if (scheduleRes.ok) {
-      const data = (await scheduleRes.json()) as {
+    const scheduleData = await readDurableDiskJson(scheduleRes)
+    if (scheduleData) {
+      const data = scheduleData as {
         config?: Record<string, unknown> | null
         assignments?: unknown[]
       }
@@ -113,8 +121,9 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
         payload.localStorage.esl_weekly_slot_assignments = JSON.stringify(data.assignments)
       }
     }
-    if (challengeRes.ok) {
-      const data = (await challengeRes.json()) as { quizzes?: unknown[]; results?: unknown[] }
+    const challengeData = await readDurableDiskJson(challengeRes)
+    if (challengeData) {
+      const data = challengeData as { quizzes?: unknown[]; results?: unknown[] }
       if (Array.isArray(data.quizzes)) {
         payload.localStorage.esl_quizzes = JSON.stringify(data.quizzes)
       }
@@ -122,38 +131,44 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
         payload.localStorage.esl_student_results = JSON.stringify(data.results)
       }
     }
-    if (savedWordsRes.ok) {
-      const data = (await savedWordsRes.json()) as { byStudent?: Record<string, unknown[]> }
+    const savedWordsData = await readDurableDiskJson(savedWordsRes)
+    if (savedWordsData) {
+      const data = savedWordsData as { byStudent?: Record<string, unknown[]> }
       if (data.byStudent && typeof data.byStudent === 'object') {
         payload.localStorage.esl_saved_words_v1 = JSON.stringify({ byStudent: data.byStudent })
       }
     }
-    if (boardLinksRes.ok) {
-      const data = (await boardLinksRes.json()) as { links?: Record<string, unknown[]> }
+    const boardLinksData = await readDurableDiskJson(boardLinksRes)
+    if (boardLinksData) {
+      const data = boardLinksData as { links?: Record<string, unknown[]> }
       if (data.links && typeof data.links === 'object') {
         payload.localStorage.esl_lesson_board_page_links_v1 = JSON.stringify({ links: data.links })
       }
     }
-    if (readerProgressRes.ok) {
-      const data = (await readerProgressRes.json()) as { progress?: Record<string, unknown> }
+    const readerProgressData = await readDurableDiskJson(readerProgressRes)
+    if (readerProgressData) {
+      const data = readerProgressData as { progress?: Record<string, unknown> }
       if (data.progress && typeof data.progress === 'object') {
         payload.localStorage.esl_book_reader_progress_v1 = JSON.stringify(data.progress)
       }
     }
-    if (lessonVaultRes.ok) {
-      const data = (await lessonVaultRes.json()) as { byStudent?: Record<string, unknown[]> }
+    const lessonVaultData = await readDurableDiskJson(lessonVaultRes)
+    if (lessonVaultData) {
+      const data = lessonVaultData as { byStudent?: Record<string, unknown[]> }
       if (data.byStudent && typeof data.byStudent === 'object') {
         payload.localStorage.esl_lesson_vault_v1 = JSON.stringify({ byStudent: data.byStudent })
       }
     }
-    if (lessonVaultPicturesRes.ok) {
-      const data = (await lessonVaultPicturesRes.json()) as { byStudent?: Record<string, Record<string, string>> }
+    const lessonVaultPicturesData = await readDurableDiskJson(lessonVaultPicturesRes)
+    if (lessonVaultPicturesData) {
+      const data = lessonVaultPicturesData as { byStudent?: Record<string, Record<string, string>> }
       if (data.byStudent && typeof data.byStudent === 'object' && Object.keys(data.byStudent).length > 0) {
         payload.localStorage[LESSON_VAULT_PICTURES_BACKUP_KEY] = JSON.stringify({ byStudent: data.byStudent })
       }
     }
-    if (practiceSheetsRes.ok) {
-      const data = (await practiceSheetsRes.json()) as {
+    const practiceSheetsData = await readDurableDiskJson(practiceSheetsRes)
+    if (practiceSheetsData) {
+      const data = practiceSheetsData as {
         sheets?: unknown[]
         resultsByStudent?: Record<string, unknown>
       }
@@ -166,6 +181,41 @@ export async function buildBackupPayloadAsync(): Promise<LocalDataBackupPayload>
               : {},
         })
       }
+    }
+    const contentProgressData = await readDurableDiskJson(contentProgressRes)
+    if (
+      contentProgressData &&
+      contentProgressData.version === 1 &&
+      contentProgressData.byStudent &&
+      typeof contentProgressData.byStudent === 'object' &&
+      !Array.isArray(contentProgressData.byStudent)
+    ) {
+      payload.localStorage[CONTENT_PROGRESS_BROWSER_KEY] = JSON.stringify({
+        version: 1,
+        byStudent: contentProgressData.byStudent,
+      })
+    }
+    const homeworkData = await readDurableDiskJson(homeworkRes)
+    if (
+      homeworkData &&
+      homeworkData.version === 1 &&
+      homeworkData.byStudent &&
+      typeof homeworkData.byStudent === 'object' &&
+      !Array.isArray(homeworkData.byStudent)
+    ) {
+      payload.localStorage[HOMEWORK_BROWSER_KEY] = JSON.stringify({
+        version: 1,
+        byStudent: homeworkData.byStudent,
+      })
+    }
+    const homeworkFilesData = await readDurableDiskJson(homeworkFilesRes)
+    if (
+      homeworkFilesData?.byStudent &&
+      typeof homeworkFilesData.byStudent === 'object' &&
+      !Array.isArray(homeworkFilesData.byStudent) &&
+      Object.keys(homeworkFilesData.byStudent).length > 0
+    ) {
+      payload.localStorage[HOMEWORK_FILES_BACKUP_KEY] = JSON.stringify({ byStudent: homeworkFilesData.byStudent })
     }
   } catch {
     /* keep browser-only snapshot */
@@ -203,7 +253,7 @@ export function applyBackupPayload(payload: LocalDataBackupPayload): { keysWritt
   for (const [key, value] of Object.entries(payload.localStorage)) {
     if (!ESL_LOCAL_STORAGE_KEY_PATTERN.test(key)) continue
     // Pictures go to disk only; megabytes of base64 would overflow the localStorage quota.
-    if (key === LESSON_VAULT_PICTURES_BACKUP_KEY) continue
+    if (key === LESSON_VAULT_PICTURES_BACKUP_KEY || key === HOMEWORK_FILES_BACKUP_KEY) continue
     if (value === null) {
       window.localStorage.removeItem(key)
     } else {
@@ -402,6 +452,48 @@ async function applyDiskStudentRecordsFromBackup(payload: LocalDataBackupPayload
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ studentId, pictures }),
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const contentProgressRaw = payload.localStorage[CONTENT_PROGRESS_BROWSER_KEY]
+  if (typeof contentProgressRaw === 'string' && contentProgressRaw.trim()) {
+    try {
+      const store = JSON.parse(contentProgressRaw) as unknown
+      await fetch('/api/local-data/content-progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore', confirmed: true, store }),
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const homeworkFilesRaw = payload.localStorage[HOMEWORK_FILES_BACKUP_KEY]
+  if (typeof homeworkFilesRaw === 'string' && homeworkFilesRaw.trim()) {
+    try {
+      const backup = JSON.parse(homeworkFilesRaw) as unknown
+      await fetch('/api/local-data/homework/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore', backup }),
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const homeworkRaw = payload.localStorage[HOMEWORK_BROWSER_KEY]
+  if (typeof homeworkRaw === 'string' && homeworkRaw.trim()) {
+    try {
+      const store = JSON.parse(homeworkRaw) as unknown
+      await fetch('/api/local-data/homework', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore', confirmed: true, store }),
       })
     } catch {
       /* ignore */

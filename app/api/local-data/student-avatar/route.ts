@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import { readStudentsFromDisk, writeStudentsToDisk } from '@/lib/local-data/student-records-server'
 import {
   applyAvatarUrlToStudents,
@@ -10,6 +11,8 @@ import { studentAvatarPublicPath } from '@/lib/students/student-avatar-spec'
 export const runtime = 'nodejs'
 
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   let body: unknown
   try {
     body = await req.json()
@@ -31,7 +34,7 @@ export async function POST(req: NextRequest) {
         const patched = applyAvatarUrlToStudents(students, updatedStudentIds)
         await writeStudentsToDisk(patched)
       }
-      return NextResponse.json({
+      return jsonWithDurableDisk({
         ok: true,
         updatedStudentIds,
         updatedCount: updatedStudentIds.length,
@@ -63,7 +66,7 @@ export async function POST(req: NextRequest) {
       await writeStudentsToDisk(students)
     }
 
-    return NextResponse.json({
+    return jsonWithDurableDisk({
       ok: true,
       avatarUrl: result.avatarUrl,
       created: result.created,

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { Download, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { SettingsRow } from '@/components/settings/settings-primitives'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -83,37 +84,34 @@ export function LocalDataBackupCard() {
 
   return (
     <>
-      <section className="ui-section">
-        <h3 className="text-sm font-medium text-foreground">Data backup</h3>
-        <p className="text-sm text-muted-foreground">
-          Export before clearing browser data or switching machines. Includes vault pictures.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            onClick={() => {
-              void downloadBackupJsonAsync().then((payload) => {
-                const n = Object.keys(payload.localStorage).length
-                toast.success(`Downloaded backup (${n} keys).`)
-              })
-            }}
-          >
-            <Download className="h-4 w-4" />
-            Download JSON
-          </Button>
-          <Button type="button" variant="outline" onClick={handlePickFile}>
-            <Upload className="h-4 w-4" />
-            Restore…
-          </Button>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-        </div>
-      </section>
+      <SettingsRow
+        label="Data backup"
+        description="Export before clearing browser data or switching machines. Includes vault pictures."
+      >
+        <Button
+          type="button"
+          onClick={() => {
+            void downloadBackupJsonAsync().then((payload) => {
+              const n = Object.keys(payload.localStorage).length
+              toast.success(`Downloaded backup (${n} keys).`)
+            })
+          }}
+        >
+          <Download className="h-4 w-4" />
+          Download JSON
+        </Button>
+        <Button type="button" variant="outline" onClick={handlePickFile}>
+          <Upload className="h-4 w-4" />
+          Restore…
+        </Button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+      </SettingsRow>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

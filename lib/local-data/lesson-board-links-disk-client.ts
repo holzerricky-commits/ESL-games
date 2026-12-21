@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import {
   emptyLessonBoardLinksDiskPayload,
   isLessonBoardLinksDiskPayloadEmpty,
@@ -56,10 +57,7 @@ async function persistPayloadToDisk(payload: LessonBoardLinksDiskPayload): Promi
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 function schedulePersist(payload: LessonBoardLinksDiskPayload): void {
@@ -150,9 +148,8 @@ export async function hydrateLessonBoardLinksFromDisk(): Promise<boolean> {
   hydratePromise = (async () => {
     try {
       const res = await fetch('/api/local-data/lesson-board-links', { cache: 'no-store' })
-      if (!res.ok) return false
-
-      const body = (await res.json()) as LessonBoardLinksDiskPayload & { ok?: boolean }
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
       let payload = normalizeLessonBoardLinksDiskPayload(body)
       const browser = readBrowserPayload()
       let migrated = false

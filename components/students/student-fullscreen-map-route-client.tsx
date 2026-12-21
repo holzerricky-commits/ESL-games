@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ReadingCheckPrepPanel } from '@/components/books/reading-check-prep-panel'
 import { ClassSessionMapTimer } from '@/components/students/class-session-map-timer'
+import { ClassroomHomeworkReviewSheet } from '@/components/students/classroom-homework-review'
+import { listClassroomHomeworkReviewItems } from '@/lib/students/classroom-homework-review'
 import { ClassAutoStartReconciler } from '@/components/class-auto-start-reconciler'
 import { FantasyHUD } from '@/components/students/fantasy-hud'
 import { FullscreenBookOverlay } from '@/components/students/fullscreen-book-overlay'
@@ -22,6 +24,7 @@ import { inClassBookIds } from '@/lib/students/book-assignment-status'
 import { fetchBooksLibraryCached, getBooksLibraryCached } from '@/lib/books/fetch-books-library-cached'
 import { warmMapInitialBookSpreadPrefetch } from '@/lib/books/map-initial-book-spread-warmup'
 import { classroomHomeLessonLabel } from '@/lib/students/classroom-home-covers'
+import { buildClassroomDeck, type DeckRowTarget } from '@/lib/students/classroom-deck'
 import {
   classroomHomeCompletedStreak,
   classroomHomeLastTime,
@@ -158,6 +161,14 @@ function StudentFullscreenMapRouteClientContent({
   /** WELCOME Extra practice line: open list once the book is presented. */
   const [preferExtraPractice, setPreferExtraPractice] = useState(false)
   const practiceSheets = usePracticeSheets()
+  /** Assignment shown in the live-class Homework Review sheet. Only one sheet at a time. */
+  const [homeworkSheetId, setHomeworkSheetId] = useState<string | null>(null)
+  /**
+   * Page chosen from a Deck row. The warmed reader only applies a page when the book or
+   * unit changes, so a new jump also bumps `deckJumpNonce` to re-warm the overlay.
+   */
+  const [deckOpenPdfPage, setDeckOpenPdfPage] = useState<number | null>(null)
+  const [deckJumpNonce, setDeckJumpNonce] = useState(0)
 
   const mapBookChromeOpen = bookOpenPresented
   /** Above the book only while the board is not covering the center. */
@@ -364,6 +375,7 @@ function StudentFullscreenMapRouteClientContent({
     setUserOpenPending(false)
     setLessonBoardOpen(false)
     setPreferExtraPractice(false)
+    setDeckOpenPdfPage(null)
   }, [activeClassSessionId, router, studentId])
 
   const handleClassEndedWrap = useCallback(
@@ -394,6 +406,8 @@ function StudentFullscreenMapRouteClientContent({
     function onKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented) return
       if (isBookOverlayKeyboardTypingTarget()) return
+      /** A sheet over the classroom (e.g. Homework Review) owns the keyboard. */
+      if (document.querySelector('[data-book-overlay-modal]')) return
 
       const mod = e.ctrlKey || e.metaKey || e.altKey
       const keyLower = e.key.length === 1 ? e.key.toLowerCase() : e.key
@@ -630,6 +644,9 @@ function StudentFullscreenMapRouteClientContent({
     Boolean(activeSession) &&
     (activeSession?.status === 'planned' || activeSession?.status === 'prepared')
   const showClassWrap = classWrapSummary != null
+  /** This live class's own homework review rows, not the Dashboard queue. */
+  const homeworkReviewItems =
+    isLive && !showClassWrap ? listClassroomHomeworkReviewItems(activeSession) : []
 
   const shelfTone: BookLaunchShelfTone = showClassWrap
     ? 'wrap'
@@ -645,6 +662,22 @@ function StudentFullscreenMapRouteClientContent({
     needsPracticeWords: welcomeSoftWords,
   })
   const streakCount = classroomHomeCompletedStreak(student.scheduledClasses)
+  const deck = showClassWrap
+    ? null
+    : buildClassroomDeck({ sessions: student.scheduledClasses, current: activeSession })
+
+  function handleOpenDeckTarget(target: DeckRowTarget) {
+    if (target.kind === 'homework') {
+      if (isLive) setHomeworkSheetId(target.assignmentId)
+      return
+    }
+    if (target.pdfPage != null) {
+      setDeckOpenPdfPage(target.pdfPage)
+      setDeckJumpNonce((n) => n + 1)
+      setBookPagesReady(false)
+    }
+    handleOpenBook(target.bookId, target.unitId)
+  }
 
   /** Welcome / map exit — back to this student’s home (Now). */
   const mapExitHref = `/students/${encodeURIComponent(studentId)}?tab=now`
@@ -810,7 +843,19 @@ function StudentFullscreenMapRouteClientContent({
             !showClassWrap &&
             shelfTone === 'welcome'
           }
+          homeworkItems={homeworkReviewItems}
+          onOpenHomework={setHomeworkSheetId}
           onClassEnded={handleClassEndedWrap}
+        />
+      ) : null}
+      {isLive && activeSession && !showClassWrap ? (
+        <ClassroomHomeworkReviewSheet
+          studentId={student.id}
+          sessionId={activeSession.id}
+          items={homeworkReviewItems}
+          assignmentId={homeworkSheetId}
+          onClose={() => setHomeworkSheetId(null)}
+          onChanged={refreshProfile}
         />
       ) : null}
       {isPrepMode && activeSession && !showClassWrap ? (
@@ -847,6 +892,8 @@ function StudentFullscreenMapRouteClientContent({
           onWrapDone={handleWrapDone}
           todayLesson={todayLesson}
           lastTime={lastTime}
+          deck={deck}
+          onOpenDeckTarget={handleOpenDeckTarget}
           softWords={welcomeCards}
           welcomeLetterMode={welcomePrep?.letterMode ?? 'some'}
           welcomeShowChinese={welcomePrep?.showChinese ?? true}
@@ -886,7 +933,8 @@ function StudentFullscreenMapRouteClientContent({
         />
       ) : null}
       <FullscreenBookOverlay
-        key={student.id}
+        key={`${student.id}:${deckJumpNonce}`}
+        preferOpenPdfPage={deckOpenPdfPage}
         studentId={student.id}
         activeClassSessionId={bookOverlayClassSessionId}
         assignedBookIds={student.assignedBookIds}

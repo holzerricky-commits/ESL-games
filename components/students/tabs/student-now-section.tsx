@@ -5,14 +5,24 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { BookOpen } from 'lucide-react'
 import { toast } from 'sonner'
+import { ClassCardStatusChip } from '@/components/class-card'
 import { Button } from '@/components/ui/button'
 import type { BookLibraryPayload } from '@/lib/books/types'
+import { listClassCardPlanRows } from '@/lib/students/class-card-plan'
+import {
+  classOutcomeChip,
+  formatClassDay,
+  formatEndedMeta,
+  joinMeta,
+  summarizePlanOutcomes,
+} from '@/lib/students/class-card-presentation'
 import {
   EMPTY_LESSON_VAULT_CARDS,
   getLessonVaultCardsForStudent,
   hydrateLessonVaultFromDisk,
   subscribeLessonVault,
 } from '@/lib/lesson-vault/disk-client'
+import { activeFocusAreas } from '@/lib/students/learning-profile'
 import { clearMapBookOverlayOpenSession } from '@/lib/students/map-book-overlay-session'
 import {
   buildLearningVaultView,
@@ -65,28 +75,11 @@ function newestPastSession(sessions: StudentClassSessionView[]): StudentClassSes
   )
 }
 
-function prettyDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function bookPlaceLabel(student: StudentProfileView): string {
   if (student.curriculumPageLabel && student.curriculumPageLabel !== '—') {
     return `${student.curriculumBookLabel} · p. ${student.curriculumPageLabel}`
   }
   return student.curriculumBookLabel || 'No book assigned'
-}
-
-function pastStatusLabel(status: StudentClassSessionView['status']): string {
-  if (status === 'missed') return 'No show'
-  if (status === 'cancelled') return 'Cancelled'
-  return 'Completed'
 }
 
 export function StudentNowSection({
@@ -144,6 +137,13 @@ export function StudentNowSection({
       }))
     return [...vaultSoft, ...manualSoft]
   }, [view])
+
+  const focusAreas = useMemo(() => {
+    const record = getStudents().find((row) => row.id === studentId)
+    return record ? activeFocusAreas(record) : []
+    // `version` changes whenever student data is saved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studentId, version, student])
 
   const softWords = useMemo(
     () => [
@@ -276,6 +276,30 @@ export function StudentNowSection({
         )}
       </section>
 
+      {focusAreas.length > 0 ? (
+        <section
+          aria-label="Focus areas"
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-foreground">Focus</h2>
+            <Link
+              href={`/students/${studentId}?tab=profile`}
+              className="text-sm font-medium text-[var(--brand-blue)] hover:underline"
+            >
+              Profile
+            </Link>
+          </div>
+          <ul className="mt-2 space-y-1">
+            {focusAreas.map((area) => (
+              <li key={area.id} className="text-sm text-foreground">
+                {area.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-foreground">
@@ -336,15 +360,15 @@ export function StudentNowSection({
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-medium text-foreground">{lastClass.title}</p>
               {lastClass.status === 'missed' || lastClass.status === 'cancelled' ? (
-                <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  {pastStatusLabel(lastClass.status)}
-                </span>
+                <ClassCardStatusChip chip={classOutcomeChip(lastClass.status)} />
               ) : null}
             </div>
             <p className="text-xs text-muted-foreground">
-              {lastClass.classEndedAt
-                ? `Ended ${prettyDateTime(lastClass.classEndedAt)}`
-                : `Scheduled ${prettyDateTime(lastClass.scheduledFor)}`}
+              {joinMeta([
+                formatClassDay(lastClass.classEndedAt ?? lastClass.scheduledFor),
+                formatEndedMeta(lastClass),
+                summarizePlanOutcomes(listClassCardPlanRows(lastClass), lastClass.status),
+              ])}
             </p>
             {lastClass.classEndNote?.trim() ? (
               <p className="text-sm text-muted-foreground">{lastClass.classEndNote.trim()}</p>

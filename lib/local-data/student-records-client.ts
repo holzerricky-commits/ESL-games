@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { DURABLE_DISK_DISABLED_ERROR, responseConfirmsDurableDisk } from '@/lib/local-data/durable-disk-response'
 import { isBusySaveMessage } from '@/lib/local-data/save-busy'
 import { resolveStudentAvatarUrl } from '@/lib/students/student-avatar-url'
 import type { StudentProgressRecord, StudentRecord } from '@/lib/types'
@@ -18,6 +19,7 @@ let studentsPersistTimer: ReturnType<typeof setTimeout> | null = null
 let progressPersistTimer: ReturnType<typeof setTimeout> | null = null
 let pendingStudentsFlush: StudentRecord[] | null = null
 let pendingProgressFlush: Record<string, StudentProgressRecord> | null = null
+let studentsWriteChain: Promise<void> = Promise.resolve()
 let avatarBackfillStarted = false
 
 function dedupeStudents(parsed: StudentRecord[]): StudentRecord[] {
@@ -91,11 +93,12 @@ async function putJson(url: string, body: unknown): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      if (res.ok) return
       const payload = (await res.json().catch(() => ({}))) as { error?: string }
-      const message = payload.error ?? `Save failed (${res.status})`
+      if (res.ok && responseConfirmsDurableDisk(payload)) return
+      const message =
+        payload.error ?? (res.ok ? DURABLE_DISK_DISABLED_ERROR : `Save failed (${res.status})`)
       const error = new Error(message)
-      const retry = res.status >= 500 && isBusySaveMessage(message) && attempt < SAVE_ATTEMPTS - 1
+      const retry = !res.ok && res.status >= 500 && isBusySaveMessage(message) && attempt < SAVE_ATTEMPTS - 1
       if (!retry) throw error
       lastError = error
     } catch (error) {
@@ -112,6 +115,16 @@ async function persistStudentsToDisk(students: StudentRecord[]): Promise<void> {
   await putJson('/api/local-data/students', { students })
 }
 
+/** Serialize student writes so an older in-flight save cannot finish after a newer one. */
+function enqueueStudentWrite(students: StudentRecord[]): Promise<void> {
+  const task = studentsWriteChain.then(() => persistStudentsToDisk(students))
+  studentsWriteChain = task.then(
+    () => undefined,
+    () => undefined,
+  )
+  return task
+}
+
 async function persistProgressToDisk(progress: Record<string, StudentProgressRecord>): Promise<void> {
   await putJson('/api/local-data/student-progress', { progress })
 }
@@ -124,7 +137,7 @@ function scheduleStudentsPersist(students: StudentRecord[]) {
     const payload = pendingStudentsFlush
     pendingStudentsFlush = null
     if (!payload) return
-    void persistStudentsToDisk(payload).catch((err) => {
+    void enqueueStudentWrite(payload).catch((err) => {
       toastSaveError(err, 'Could not save students. Try again.')
     })
   }, PERSIST_DEBOUNCE_MS)
@@ -159,11 +172,28 @@ export function flushStudentRecordsToDisk(): void {
   pendingStudentsFlush = null
   pendingProgressFlush = null
   if (students) {
-    void persistStudentsToDisk(students).catch(() => {})
+    void enqueueStudentWrite(students).catch(() => {})
   }
   if (progress) {
     void persistProgressToDisk(progress).catch(() => {})
   }
+}
+
+/**
+ * Await the student-record save.
+ * When durable disk is off, `saveStudent` has already written the browser copy.
+ * Does not change the debounced save used by other edits.
+ */
+export async function persistStudentRecordsNow(): Promise<void> {
+  if (!diskActive) return
+  if (studentsPersistTimer) {
+    clearTimeout(studentsPersistTimer)
+    studentsPersistTimer = null
+  }
+  const students = pendingStudentsFlush ?? studentsCache
+  pendingStudentsFlush = null
+  if (!students) return
+  await enqueueStudentWrite(students)
 }
 
 export function setCachedStudents(students: StudentRecord[]): void {
@@ -190,8 +220,14 @@ export async function hydrateStudentRecordsFromDisk(): Promise<boolean> {
       ])
       if (!studentsRes.ok || !progressRes.ok) return false
 
-      const studentsPayload = (await studentsRes.json()) as { students?: StudentRecord[] }
-      const progressPayload = (await progressRes.json()) as { progress?: Record<string, StudentProgressRecord> }
+      const studentsPayload = (await studentsRes.json()) as { students?: StudentRecord[]; durableDisk?: unknown }
+      const progressPayload = (await progressRes.json()) as {
+        progress?: Record<string, StudentProgressRecord>
+        durableDisk?: unknown
+      }
+      if (!responseConfirmsDurableDisk(studentsPayload) || !responseConfirmsDurableDisk(progressPayload)) {
+        return false
+      }
 
       let students = dedupeStudents(studentsPayload.students ?? []).map((student) => ({
         ...student,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import {
   readTeacherPaymentProfileFromDisk,
   removeTeacherPaymentAsset,
@@ -14,9 +15,11 @@ import {
 export const runtime = 'nodejs'
 
 export async function GET() {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const profile = await readTeacherPaymentProfileFromDisk()
-    return NextResponse.json({ ok: true, profile })
+    return jsonWithDurableDisk({ ok: true, profile })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Unknown error'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
@@ -24,6 +27,8 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   let body: unknown
   try {
     body = await req.json()
@@ -54,7 +59,7 @@ export async function PUT(req: NextRequest) {
   }
   try {
     const profile = await writeTeacherPaymentProfileToDisk(applied.profile)
-    return NextResponse.json({ ok: true, profile })
+    return jsonWithDurableDisk({ ok: true, profile })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Unknown error'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
@@ -62,6 +67,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const form = await req.formData()
     const kindRaw = String(form.get('kind') ?? '').trim()
@@ -85,7 +92,7 @@ export async function POST(req: NextRequest) {
       ...(kind === 'signature' ? { signaturePath: assetPath } : { alipayQrPath: assetPath }),
     })
     const profile = await writeTeacherPaymentProfileToDisk(next)
-    return NextResponse.json({ ok: true, profile, path: assetPath })
+    return jsonWithDurableDisk({ ok: true, profile, path: assetPath })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Upload failed.'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
@@ -93,6 +100,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const url = new URL(req.url)
     const kindRaw = url.searchParams.get('kind')?.trim() ?? ''
@@ -110,7 +119,7 @@ export async function DELETE(req: NextRequest) {
       ...(kind === 'signature' ? { signaturePath: null } : { alipayQrPath: null }),
     })
     const profile = await writeTeacherPaymentProfileToDisk(next)
-    return NextResponse.json({ ok: true, profile })
+    return jsonWithDurableDisk({ ok: true, profile })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Remove failed.'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })

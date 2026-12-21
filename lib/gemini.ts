@@ -393,6 +393,69 @@ async function resolveModelCandidates(key: string): Promise<string[]> {
   }
 }
 
+export type GeminiContentPart = { text: string } | { inlineData: { mimeType: string; data: string } }
+
+/**
+ * JSON generation that can include images or a PDF.
+ * Uses the same key and Flash model list as the text calls.
+ */
+export async function generateGeminiJsonFromParts(options: {
+  systemPrompt: string
+  parts: GeminiContentPart[]
+  temperature?: number
+  maxOutputTokens?: number
+  timeoutMs?: number
+}): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; error: string }> {
+  const key = await resolveGeminiApiKey()
+  if (!key) return { ok: false, status: 401, error: 'Gemini API key is not configured.' }
+  const models = await resolveModelCandidates(key)
+  const timeoutMs = options.timeoutMs
+  let lastStatus = 404
+  for (const model of models) {
+    const controller = timeoutMs != null && timeoutMs > 0 ? new AbortController() : null
+    const timer = controller && timeoutMs != null ? setTimeout(() => controller.abort(), timeoutMs) : null
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller?.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: options.systemPrompt }] },
+            contents: [{ role: 'user', parts: options.parts }],
+            generationConfig: {
+              temperature: options.temperature ?? 0.2,
+              responseMimeType: 'application/json',
+              maxOutputTokens: options.maxOutputTokens ?? 2048,
+            },
+          }),
+        },
+      )
+      if (!res.ok) {
+        lastStatus = res.status
+        if (res.status === 404 || isTransientGeminiStatus(res.status)) continue
+        return { ok: false, status: res.status, error: 'The reading could not be completed.' }
+      }
+      const data = await res.json()
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
+      if (typeof text !== 'string' || !text.trim()) {
+        lastStatus = 204
+        continue
+      }
+      return { ok: true, text: text.trim(), model }
+    } catch (error) {
+      if (controller && error instanceof Error && error.name === 'AbortError') {
+        return { ok: false, status: 408, error: 'The reading took too long.' }
+      }
+      lastStatus = 500
+    } finally {
+      if (timer != null) clearTimeout(timer)
+    }
+  }
+  return { ok: false, status: lastStatus, error: 'The reading could not be completed.' }
+}
+
 async function callGeminiWithFallback(
   key: string,
   userText: string,

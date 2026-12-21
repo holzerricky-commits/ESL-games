@@ -3,6 +3,8 @@
 import { useEffect } from 'react'
 import { hydrateBookAnnotationsFromDisk } from '@/lib/local-data/book-annotations-disk-client'
 import { hydrateChallengeDataFromDisk } from '@/lib/local-data/challenge-data-disk-client'
+import { hydrateContentProgressFromDisk } from '@/lib/local-data/content-progress-disk-client'
+import { hydrateHomeworkFromDisk } from '@/lib/local-data/homework-disk-client'
 import { hydrateLessonBoardLinksFromDisk } from '@/lib/local-data/lesson-board-links-disk-client'
 import { hydrateReaderProgressFromDisk } from '@/lib/local-data/reader-progress-disk-client'
 import { hydrateSavedWordsFromDisk } from '@/lib/local-data/saved-words-disk-client'
@@ -21,6 +23,8 @@ export function LocalStudentDataHydrator() {
     void hydrateSavedWordsFromDisk()
     void hydrateLessonBoardLinksFromDisk()
     void hydrateReaderProgressFromDisk()
+    void hydrateContentProgressFromDisk()
+    void hydrateHomeworkFromDisk()
   }, [])
   return null
 }

@@ -1,3 +1,5 @@
+import { createClassPlanItemId } from '@/lib/students/class-plan-item-id'
+
 export interface ClassPrepTimeBlock {
   id: string
   label: string
@@ -130,7 +132,7 @@ export function createEmptyPrepBlock(remainingMinutes?: number): ClassPrepTimeBl
       ? Math.max(1, Math.min(remainingMinutes, 90))
       : 10
   return {
-    id: `block-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: createClassPlanItemId(),
     label: 'New block',
     minutes,
     objective: '',
@@ -299,7 +301,7 @@ export function prepBlocksFromAiSuggestion(
   classDurationMin?: number,
 ): ClassPrepTimeBlock[] {
   const mapped = blocks.map((block, index) => ({
-    id: `block-ai-${Date.now()}-${index}`,
+    id: createClassPlanItemId(),
     label: block.label.trim() || `Block ${index + 1}`,
     minutes: Math.max(1, Math.floor(block.minutes) || 1),
     objective: block.objective.trim(),
@@ -315,10 +317,13 @@ export function prepBlocksFromAiSuggestion(
 }
 
 export function hasLegacyPrepSummaryOnly(session: {
+  planItems?: Array<{ id: string }>
   prepTimeBlocks?: ClassPrepTimeBlock[]
   aiPrepSummary?: string
 }): boolean {
-  return !(session.prepTimeBlocks?.length ?? 0) && Boolean(session.aiPrepSummary?.trim())
+  const hasPlan =
+    (session.planItems?.length ?? 0) > 0 || (session.prepTimeBlocks?.length ?? 0) > 0
+  return !hasPlan && Boolean(session.aiPrepSummary?.trim())
 }
 
 export function formatActivityTypeLabel(activityType: string): string {

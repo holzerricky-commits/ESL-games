@@ -15,6 +15,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ClassEndHomework } from '@/components/students/class-end-homework'
+import {
+  classroomHomeworkChipClass,
+  ClassroomHomeworkReviewControl,
+} from '@/components/students/classroom-homework-review'
+import { latestClassPlanItems, type ClassroomHomeworkReviewItem } from '@/lib/students/classroom-homework-review'
+import { ClassEndReviewList } from '@/components/students/class-end-review-list'
 import {
   ClassSessionMoreMenu,
   PrepSessionCapsule,
@@ -30,6 +37,9 @@ import {
   ensureBookAnnotationsHydrated,
   flushBookAnnotationsToDiskAsync,
 } from '@/lib/local-data/book-annotations-disk-client'
+import { commitContentProgress, getContentProgressStore, hydrateContentProgressFromDisk } from '@/lib/local-data/content-progress-disk-client'
+import { commitHomeworkReview, commitHomeworkWrap, hydrateHomeworkFromDisk } from '@/lib/local-data/homework-disk-client'
+import { persistStudentRecordsNow } from '@/lib/local-data/student-records-client'
 import { computeClassTimerState } from '@/lib/students/class-session-timer'
 import {
   CLASS_EXTEND_CHIP_MINUTES,
@@ -40,13 +50,38 @@ import {
 import { cn } from '@/lib/utils'
 import '@/components/students/welcome-desk.css'
 import {
+  buildClassEndReviewDrafts,
+  commitCompletedClass,
+  curriculumPartFromPlanItem,
+  draftWithOutcomeStatus,
+  homeworkReviewsFromDrafts,
+  isCurriculumPartCompleted,
+  persistEndOfClassReview,
+  reviewOutcomesFromDrafts,
+  validateClassEndReviewDrafts,
+  type ClassEndReviewDraft,
+} from '@/lib/students/class-end-review'
+import type { ClassPlanItem } from '@/lib/students/class-plan-item'
+import {
+  defaultHomeworkWrapDraft,
+  homeworkPolicyToSave,
+  readHomeworkPolicy,
+  validateHomeworkWrapDraft,
+  type HomeworkOutcome,
+  type HomeworkPolicy,
+  type HomeworkWrapDraft,
+} from '@/lib/students/homework'
+import {
   cancelClassOccurrence,
   endStudentClassSession,
   extendStudentClassSession,
   getTodaysClassSessionsForTeacher,
   hardAutoEndStudentClassSession,
+  notifyStudentLocalDataChanged,
   resolveClassEndBookmark,
+  saveClassPlanItemOutcomes,
 } from '@/lib/students/selectors'
+import { getStudents, saveStudent } from '@/lib/storage'
 import { flushPendingUnitPageSave } from '@/lib/books/progress'
 import { flushPendingStudentBookPlaceSave } from '@/lib/students/student-book-place-save'
 import type { StudentClassSessionView } from '@/lib/students/types'
@@ -77,6 +112,9 @@ export interface ClassSessionMapTimerProps {
   elevated?: boolean
   /** Place the clock in the welcome desk top bar while the book is closed. */
   deskTimer?: boolean
+  /** Homework review rows on this class. Empty or missing shows no homework button. */
+  homeworkItems?: readonly ClassroomHomeworkReviewItem[]
+  onOpenHomework?: (assignmentId: string) => void
   /**
    * Manual end success — show student wrap instead of leaving immediately.
    * Hard auto-end still navigates to `/students`.
@@ -102,6 +140,8 @@ export function ClassSessionMapTimer({
   assignedBookIds,
   elevated = false,
   deskTimer = false,
+  homeworkItems = [],
+  onOpenHomework,
   onClassEnded,
 }: ClassSessionMapTimerProps) {
   const [deskSlots, setDeskSlots] = useState<{
@@ -149,6 +189,11 @@ export function ClassSessionMapTimer({
   const [endError, setEndError] = useState<string | null>(null)
   const [endRecapDraft, setEndRecapDraft] = useState('')
   const [endSessionNoteDraft, setEndSessionNoteDraft] = useState('')
+  const [reviewItems, setReviewItems] = useState<ClassPlanItem[]>([])
+  const [reviewDrafts, setReviewDrafts] = useState<ClassEndReviewDraft[]>([])
+  const [homeworkDraft, setHomeworkDraft] = useState<HomeworkWrapDraft>(() => defaultHomeworkWrapDraft('optional'))
+  const planReviewRef = useRef(false)
+  const reviewLoadRef = useRef(0)
 
   const dragRef = useRef<{ pointerId: number; startClientY: number; startOffset: number } | null>(null)
 
@@ -332,14 +377,164 @@ export function ClassSessionMapTimer({
 
   const actionsDisabled = cancelBusy || endBusy
 
+  function loadReviewDrafts() {
+    /** Saved plan, so activities added during the lesson are included and nothing stale is used. */
+    const items = latestClassPlanItems(studentId, session)
+    planReviewRef.current = items.length > 0
+    setReviewItems(items)
+    setReviewDrafts(buildClassEndReviewDrafts(items, getContentProgressStore(), studentId))
+    const loadId = reviewLoadRef.current + 1
+    reviewLoadRef.current = loadId
+    void hydrateContentProgressFromDisk().then(() => {
+      if (reviewLoadRef.current !== loadId) return
+      const store = getContentProgressStore()
+      setReviewDrafts((current) =>
+        current.map((draft) => {
+          const row = items.find((item) => item.id === draft.id)
+          if (!row) return draft
+          const part = curriculumPartFromPlanItem(row)
+          if (!part || !isCurriculumPartCompleted(store, studentId, part)) return draft
+          return { ...draft, alreadyConfirmed: true }
+        }),
+      )
+    })
+  }
+
   function handleEndOpenChange(open: boolean) {
     setEndOpen(open)
+    if (open) {
+      loadReviewDrafts()
+      const student = getStudents().find((row) => row.id === studentId)
+      setHomeworkDraft(defaultHomeworkWrapDraft(readHomeworkPolicy(student?.homeworkPolicy)))
+    }
     if (!open) {
+      reviewLoadRef.current += 1
       setEndError(null)
       setEndRecapDraft('')
       setEndSessionNoteDraft('')
       setAnnotationPromptOpen(false)
     }
+  }
+
+  function outcomesForReview(items: readonly ClassPlanItem[], drafts: readonly ClassEndReviewDraft[]) {
+    const store = getContentProgressStore()
+    return reviewOutcomesFromDrafts(
+      drafts.map((draft) => {
+        const row = items.find((item) => item.id === draft.id)
+        const part = row ? curriculumPartFromPlanItem(row) : null
+        const alreadyConfirmed = part ? isCurriculumPartCompleted(store, studentId, part) : draft.alreadyConfirmed
+        return alreadyConfirmed ? { ...draft, alreadyConfirmed: true } : draft
+      }),
+    )
+  }
+
+  async function saveReviewBeforeEnd(
+    items: readonly ClassPlanItem[],
+    drafts: readonly ClassEndReviewDraft[],
+  ): Promise<boolean> {
+    if (items.length === 0) return true
+    const choice = validateClassEndReviewDrafts(drafts)
+    if (!choice.ok) {
+      setEndError(choice.error)
+      return false
+    }
+    try {
+      await hydrateContentProgressFromDisk()
+      const result = await persistEndOfClassReview(
+        {
+          studentId,
+          sessionId: session.id,
+          items,
+          outcomes: outcomesForReview(items, drafts),
+        },
+        {
+          saveOutcomes: saveClassPlanItemOutcomes,
+          flushStudents: persistStudentRecordsNow,
+          confirmProgress: async (body) => {
+            const saved = await commitContentProgress(body)
+            if (!saved.ok) return { ok: false, error: saved.error }
+            return { ok: true }
+          },
+        },
+      )
+      if (!result.ok) {
+        setEndError(result.error)
+        return false
+      }
+      return true
+    } catch {
+      setEndError('Could not save the class plan. Try again.')
+      return false
+    }
+  }
+
+  async function saveHomeworkForEnd(): Promise<
+    { ok: true; homeworkOutcome: HomeworkOutcome; homeworkPolicy?: HomeworkPolicy } | { ok: false }
+  > {
+    const validated = validateHomeworkWrapDraft(homeworkDraft)
+    if (!validated.ok) {
+      setEndBusy(false)
+      setEndError(validated.error)
+      return { ok: false }
+    }
+    try {
+      await hydrateHomeworkFromDisk()
+      const saved = await commitHomeworkWrap({
+        action: 'wrap',
+        studentId,
+        sessionId: session.id,
+        policy: validated.policy,
+        choice: validated.choice.kind,
+        ...(validated.choice.kind === 'assigned' ? { description: validated.choice.description } : {}),
+      })
+      if (!saved.ok) {
+        setEndBusy(false)
+        setEndError(saved.error)
+        return { ok: false }
+      }
+      const stored = getStudents().find((row) => row.id === studentId)?.homeworkPolicy
+      const homeworkPolicy = homeworkPolicyToSave(stored, validated.policy)
+      return {
+        ok: true,
+        homeworkOutcome: saved.outcome,
+        ...(homeworkPolicy ? { homeworkPolicy } : {}),
+      }
+    } catch {
+      setEndBusy(false)
+      setEndError('Could not save homework. Try again.')
+      return { ok: false }
+    }
+  }
+
+  async function completeInProgressClass(
+    end: (
+      homework: { homeworkOutcome: HomeworkOutcome; homeworkPolicy?: HomeworkPolicy },
+    ) => ReturnType<typeof endStudentClassSession>,
+    wrap: { summary: ReadingCheckClassWrapSummary },
+  ) {
+    const homework = await saveHomeworkForEnd()
+    if (!homework.ok) return
+    const reviewsSaved = await saveHomeworkReviewsForEnd()
+    if (!reviewsSaved) return
+    const student = getStudents().find((row) => row.id === studentId)
+    const snapshot = student ? structuredClone(student) : null
+    const committed = await commitCompletedClass({
+      endClass: () => end(homework),
+      flushStudents: persistStudentRecordsNow,
+      restoreInProgress: async () => {
+        if (!snapshot) return
+        saveStudent(snapshot)
+        notifyStudentLocalDataChanged(studentId)
+        await persistStudentRecordsNow()
+      },
+    })
+    if (!committed.ok) {
+      setEndBusy(false)
+      setEndError(committed.error)
+      setAnnotationPromptOpen(false)
+      return
+    }
+    finishClass({ ok: true }, wrap)
   }
 
   function finishClass(
@@ -386,29 +581,88 @@ export function ClassSessionMapTimer({
     }
   }
 
+  function rejectHomeworkDraft(): boolean {
+    const validated = validateHomeworkWrapDraft(homeworkDraft)
+    if (!validated.ok) {
+      setEndError(validated.error)
+      return true
+    }
+    const review = validateClassEndReviewDrafts(reviewDrafts)
+    if (!review.ok) {
+      setEndError(review.error)
+      return true
+    }
+    return false
+  }
+
+  async function saveHomeworkReviewsForEnd(): Promise<boolean> {
+    const reviews = homeworkReviewsFromDrafts(reviewDrafts)
+    if (reviews.length === 0) return true
+    try {
+      await hydrateHomeworkFromDisk()
+      for (const review of reviews) {
+        const saved = await commitHomeworkReview({
+          action: 'review',
+          studentId,
+          assignmentId: review.assignmentId,
+          sessionId: session.id,
+          completion: review.completion,
+        })
+        if (!saved.ok) {
+          setEndBusy(false)
+          setEndError(saved.error)
+          return false
+        }
+      }
+      return true
+    } catch {
+      setEndBusy(false)
+      setEndError('Could not save the homework review. Try again.')
+      return false
+    }
+  }
+
   async function confirmEndClassWithSave() {
+    const items = reviewItems
+    const drafts = reviewDrafts
     setEndError(null)
+    setEndBusy(true)
+    if (rejectHomeworkDraft()) {
+      setEndBusy(false)
+      return
+    }
+    const reviewOk = await saveReviewBeforeEnd(items, drafts)
+    if (!reviewOk) {
+      setEndBusy(false)
+      return
+    }
     flushPendingUnitPageSave()
     flushPendingStudentBookPlaceSave()
     const bookmark = resolveClassEndBookmark(studentId, session, assignedBookIds)
     if (!bookmark) {
+      setEndBusy(false)
       setEndError('Assign a book or choose a section in Prep so we can save the lesson bookmark.')
       return
     }
-    setEndBusy(true)
     try {
       await flushAnnotationsForClassEnd()
       keepClassAnnotationChanges(session.id)
       const { summary, wrapLine } = await resolveWrapForEnd()
       const recap = endRecapDraft.trim()
       const sessionLog = endSessionNoteDraft.trim()
-      const result = endStudentClassSession(studentId, session.id, {
-        bookmarkAtEnd: bookmark,
-        ...(recap ? { classEndNote: recap } : {}),
-        ...(sessionLog ? { sessionNote: sessionLog } : {}),
-        ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
-      })
-      finishClass(result, { summary })
+      await completeInProgressClass(
+        (homework) =>
+          endStudentClassSession(studentId, session.id, {
+            bookmarkAtEnd: bookmark,
+            ...(recap ? { classEndNote: recap } : {}),
+            ...(sessionLog ? { sessionNote: sessionLog } : {}),
+            ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
+            ...(planReviewRef.current ? { planReviewCompleted: true } : {}),
+            homeworkOutcome: homework.homeworkOutcome,
+            ...(homework.homeworkPolicy ? { homeworkPolicy: homework.homeworkPolicy } : {}),
+          }),
+        { summary },
+      )
     } catch {
       setEndBusy(false)
       setEndError('Could not save book annotations. Try again.')
@@ -416,8 +670,19 @@ export function ClassSessionMapTimer({
   }
 
   async function beginEndClassWithoutSave() {
+    const items = reviewItems
+    const drafts = reviewDrafts
     setEndError(null)
     setEndBusy(true)
+    if (rejectHomeworkDraft()) {
+      setEndBusy(false)
+      return
+    }
+    const reviewOk = await saveReviewBeforeEnd(items, drafts)
+    if (!reviewOk) {
+      setEndBusy(false)
+      return
+    }
     try {
       await flushAnnotationsForClassEnd()
       const changed = classAnnotationStateChangedSinceBaseline(studentId, session.id)
@@ -428,10 +693,16 @@ export function ClassSessionMapTimer({
       }
       keepClassAnnotationChanges(session.id)
       const { summary, wrapLine } = await resolveWrapForEnd()
-      const result = endStudentClassSession(studentId, session.id, {
-        ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
-      })
-      finishClass(result, { summary })
+      await completeInProgressClass(
+        (homework) =>
+          endStudentClassSession(studentId, session.id, {
+            ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
+            ...(planReviewRef.current ? { planReviewCompleted: true } : {}),
+            homeworkOutcome: homework.homeworkOutcome,
+            ...(homework.homeworkPolicy ? { homeworkPolicy: homework.homeworkPolicy } : {}),
+          }),
+        { summary },
+      )
     } catch {
       setEndBusy(false)
       setEndError('Could not save book annotations. Try again.')
@@ -445,10 +716,16 @@ export function ClassSessionMapTimer({
       await flushAnnotationsForClassEnd()
       keepClassAnnotationChanges(session.id)
       const { summary, wrapLine } = await resolveWrapForEnd()
-      const result = endStudentClassSession(studentId, session.id, {
-        ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
-      })
-      finishClass(result, { summary })
+      await completeInProgressClass(
+        (homework) =>
+          endStudentClassSession(studentId, session.id, {
+            ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
+            ...(planReviewRef.current ? { planReviewCompleted: true } : {}),
+            homeworkOutcome: homework.homeworkOutcome,
+            ...(homework.homeworkPolicy ? { homeworkPolicy: homework.homeworkPolicy } : {}),
+          }),
+        { summary },
+      )
     } catch {
       setEndBusy(false)
       setEndError('Could not save book annotations. Try again.')
@@ -468,10 +745,16 @@ export function ClassSessionMapTimer({
       }
       await flushBookAnnotationsToDiskAsync()
       const { summary, wrapLine } = await resolveWrapForEnd()
-      const result = endStudentClassSession(studentId, session.id, {
-        ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
-      })
-      finishClass(result, { summary })
+      await completeInProgressClass(
+        (homework) =>
+          endStudentClassSession(studentId, session.id, {
+            ...(wrapLine ? { readingCheckWrapLine: wrapLine } : {}),
+            ...(planReviewRef.current ? { planReviewCompleted: true } : {}),
+            homeworkOutcome: homework.homeworkOutcome,
+            ...(homework.homeworkPolicy ? { homeworkPolicy: homework.homeworkPolicy } : {}),
+          }),
+        { summary },
+      )
     } catch {
       setEndBusy(false)
       setEndError('Could not update book annotations. Try again.')
@@ -544,8 +827,21 @@ export function ClassSessionMapTimer({
     </div>
   )
 
+  function homeworkControl(variant: keyof typeof classroomHomeworkChipClass) {
+    if (!onOpenHomework || homeworkItems.length === 0) return null
+    return (
+      <ClassroomHomeworkReviewControl
+        studentId={studentId}
+        items={homeworkItems}
+        onOpen={onOpenHomework}
+        className={classroomHomeworkChipClass[variant]}
+      />
+    )
+  }
+
   const endControls = (
     <>
+      {homeworkControl(deskClock ? 'desk' : 'launch')}
       <button
         type="button"
         className={deskClock ? 'welcome-desk-timer-end' : welcomeEndBtn}
@@ -638,6 +934,7 @@ export function ClassSessionMapTimer({
           timerLabel={label}
           timerSuffix={suffix}
           timerTone={timerTone}
+          extraActions={homeworkControl('book')}
           onEnd={() => handleEndOpenChange(true)}
           onMoveInstead={() => setMoveOpen(true)}
           onCancelClass={() => void handleCancelLiveClass()}
@@ -680,13 +977,70 @@ export function ClassSessionMapTimer({
       />
 
       <Dialog open={endOpen && !annotationPromptOpen} onOpenChange={handleEndOpenChange}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[min(85vh,42rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Mark finished?</DialogTitle>
             <DialogDescription>
-              Counts as taught. Add a short note for next time if you want — then save.
+              {reviewItems.length > 0
+                ? "Counts as taught. Check today's plan, add a note if you want, then save."
+                : 'Counts as taught. Add a short note for next time if you want — then save.'}
             </DialogDescription>
           </DialogHeader>
+          <ClassEndReviewList
+            drafts={reviewDrafts}
+            disabled={endBusy}
+            onStatusChange={(id, status) => {
+              setReviewDrafts((rows) =>
+                rows.map((row) => (row.id === id ? draftWithOutcomeStatus(row, status) : row)),
+              )
+            }}
+            onSkipDispositionChange={(id, disposition) => {
+              setReviewDrafts((rows) =>
+                rows.map((row) => {
+                  if (row.id !== id || row.status !== 'skipped') return row
+                  if (disposition === 'permanent' || disposition === 'revisit_later') {
+                    return { ...row, skipDisposition: disposition, legacySkipWithoutDisposition: false }
+                  }
+                  return { ...row, skipDisposition: undefined, legacySkipWithoutDisposition: false }
+                }),
+              )
+            }}
+            onCurriculumChange={(id, confirmed) => {
+              setReviewDrafts((rows) =>
+                rows.map((row) =>
+                  row.id === id && !row.alreadyConfirmed ? { ...row, confirmCurriculum: confirmed } : row,
+                ),
+              )
+            }}
+            onHomeworkCompletionChange={(id, completion) => {
+              setEndError(null)
+              setReviewDrafts((rows) =>
+                rows.map((row) => {
+                  if (row.id !== id || row.status !== 'completed') return row
+                  if (completion === 'completed' || completion === 'not_completed') {
+                    return { ...row, homeworkCompletion: completion }
+                  }
+                  return { ...row, homeworkCompletion: undefined }
+                }),
+              )
+            }}
+          />
+          <ClassEndHomework
+            draft={homeworkDraft}
+            disabled={endBusy}
+            onPolicyChange={(policy) => {
+              setEndError(null)
+              setHomeworkDraft(defaultHomeworkWrapDraft(policy))
+            }}
+            onChoiceChange={(choice) => {
+              setEndError(null)
+              setHomeworkDraft((draft) => ({ ...draft, choice }))
+            }}
+            onDescriptionChange={(description) => {
+              setEndError(null)
+              setHomeworkDraft((draft) => ({ ...draft, description }))
+            }}
+          />
           <div className="space-y-2">
             <Label htmlFor="end-class-recap" className="text-sm font-medium text-foreground">
               Quick note (optional)

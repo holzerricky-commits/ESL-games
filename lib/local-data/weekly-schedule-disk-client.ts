@@ -1,6 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
+import { assertDurableDiskWrite, readDurableDiskJson } from '@/lib/local-data/durable-disk-response'
 import { ensureStudentRecordsHydrated } from '@/lib/local-data/student-records-client'
 import {
   emptyWeeklyScheduleDiskPayload,
@@ -90,10 +91,7 @@ async function persistPayloadToDisk(
     body: JSON.stringify(payload),
     keepalive: options?.keepalive === true,
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string }
-    throw new Error(body.error ?? `Save failed (${res.status})`)
-  }
+  await assertDurableDiskWrite(res)
 }
 
 /** Only the newest payload is written. An older in-flight save cannot land after it. */
@@ -182,9 +180,9 @@ export async function hydrateWeeklyScheduleFromDisk(): Promise<boolean> {
       // Anything older is a leftover copy and must not resurrect a deleted time.
       const adoptBrowserOnlyAfterMs = Date.now() - 5000
       const res = await fetch('/api/local-data/weekly-schedule', { cache: 'no-store' })
-      if (!res.ok) return false
+      const body = await readDurableDiskJson(res)
+      if (!body) return false
 
-      const body = (await res.json()) as WeeklyScheduleDiskPayload & { ok?: boolean }
       const diskPayload = normalizeWeeklyScheduleDiskPayload(body)
       const browser = readBrowserPayload()
       const merged = mergeWeeklyScheduleDiskPayload(diskPayload, browser, adoptBrowserOnlyAfterMs)
@@ -211,14 +209,15 @@ export async function hydrateWeeklyScheduleFromDisk(): Promise<boolean> {
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Could not save weekly schedule to disk.'
           toast.error(msg)
-          await pruneLoadedSlots()
-          return true
+          diskActive = false
+          cache = null
+          return false
         }
+        clearBrowserKeys()
         if (isWeeklyScheduleDiskPayloadEmpty(diskPayload)) {
           toast.success('Weekly schedule is now saved on this PC (not only in the browser).')
         }
       }
-      clearBrowserKeys()
       await pruneLoadedSlots()
 
       return true

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { durableDiskDisabledResponse, jsonWithDurableDisk } from '@/lib/local-data/durable-disk-route'
 import { readStudentsFromDisk, writeStudentsToDisk } from '@/lib/local-data/student-records-server'
 import {
   isStudentAvatarDiceBearStyle,
@@ -55,7 +56,7 @@ async function handleLibraryApply(body: Record<string, unknown>) {
   const avatarUrl = await writeStudentAvatarFromLibrarySpec(studentId, spec)
   students[idx] = { ...student, avatarUrl, updatedAt: now }
   await writeStudentsToDisk(students)
-  return NextResponse.json({
+  return jsonWithDurableDisk({
     ok: true,
     kind: 'avatar',
     source: 'library',
@@ -95,16 +96,18 @@ async function handleMultipartUpload(req: NextRequest) {
     const avatarUrl = await writeStudentAvatarPhoto(studentId, file)
     students[idx] = { ...student, avatarUrl, updatedAt: now }
     await writeStudentsToDisk(students)
-    return NextResponse.json({ ok: true, kind, avatarUrl, coverPhotoUrl: student.coverPhotoUrl })
+    return jsonWithDurableDisk({ ok: true, kind, avatarUrl, coverPhotoUrl: student.coverPhotoUrl })
   }
 
   const coverPhotoUrl = await writeStudentCoverPhoto(studentId, file)
   students[idx] = { ...student, coverPhotoUrl, updatedAt: now }
   await writeStudentsToDisk(students)
-  return NextResponse.json({ ok: true, kind, avatarUrl: student.avatarUrl, coverPhotoUrl })
+  return jsonWithDurableDisk({ ok: true, kind, avatarUrl: student.avatarUrl, coverPhotoUrl })
 }
 
 export async function POST(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const contentType = req.headers.get('content-type') ?? ''
     if (contentType.includes('application/json')) {
@@ -125,6 +128,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const blocked = durableDiskDisabledResponse()
+  if (blocked) return blocked
   try {
     const url = new URL(req.url)
     const studentId = url.searchParams.get('studentId')?.trim() ?? ''
@@ -150,14 +155,14 @@ export async function DELETE(req: NextRequest) {
       const avatarUrl = await resetStudentAvatarPhoto(studentId, student.name)
       students[idx] = { ...student, avatarUrl, updatedAt: now }
       await writeStudentsToDisk(students)
-      return NextResponse.json({ ok: true, kind, avatarUrl, coverPhotoUrl: student.coverPhotoUrl })
+      return jsonWithDurableDisk({ ok: true, kind, avatarUrl, coverPhotoUrl: student.coverPhotoUrl })
     }
 
     await removeStudentCoverPhoto(studentId)
     const { coverPhotoUrl: _removed, ...rest } = student
     students[idx] = { ...rest, updatedAt: now }
     await writeStudentsToDisk(students)
-    return NextResponse.json({ ok: true, kind, avatarUrl: student.avatarUrl, coverPhotoUrl: undefined })
+    return jsonWithDurableDisk({ ok: true, kind, avatarUrl: student.avatarUrl, coverPhotoUrl: undefined })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Reset failed.'
     return NextResponse.json({ ok: false, error: message }, { status: 500 })

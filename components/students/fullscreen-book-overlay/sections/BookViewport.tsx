@@ -376,6 +376,7 @@ export function BookBottomChrome({
         <>
           <ChromeIconButton
             label="Zoom out"
+            title={`Zoom out (${SC.zoomOut})`}
             disabled={!canZoomOut}
             onClick={() => onStepPinchZoom(-1)}
           >
@@ -385,7 +386,7 @@ export function BookBottomChrome({
             type="button"
             className="min-w-[2.75rem] rounded-full px-1 text-center text-[10px] font-medium tabular-nums text-white/85 hover:bg-white/10 disabled:opacity-40"
             disabled={overviewActive || !canResetZoom}
-            title="Reset zoom to fit the spread"
+            title={`Reset zoom to fit the spread (${SC.zoomFit})`}
             aria-label={`Zoom ${zoomPercent} percent. Click to fit spread.`}
             onClick={onResetZoom}
           >
@@ -393,6 +394,7 @@ export function BookBottomChrome({
           </button>
           <ChromeIconButton
             label="Zoom in"
+            title={`Zoom in (${SC.zoomIn})`}
             disabled={!canZoomIn}
             onClick={() => onStepPinchZoom(1)}
           >
@@ -402,7 +404,7 @@ export function BookBottomChrome({
       ) : (
         <ChromeIconButton
           label="Fit spread"
-          title="Reset zoom to fit the spread"
+          title={`Reset zoom to fit the spread (${SC.zoomFit})`}
           disabled={overviewActive || !canResetZoom}
           onClick={onResetZoom}
         >
@@ -533,6 +535,21 @@ export function BookBottomChrome({
         } as CSSProperties
       }
     >
+      {canResetZoom && !overviewActive && !suppressChrome ? (
+        <button
+          type="button"
+          className="pointer-events-auto absolute bottom-full right-3 mb-2 inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-[var(--book-reading-mat)]/95 px-3.5 text-xs font-semibold text-white shadow-lg backdrop-blur hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          title={`Back to normal view (${SC.zoomFit})`}
+          aria-label="Back to normal view. Shortcut: 0 or Escape."
+          onClick={onResetZoom}
+        >
+          <ZoomOut className="h-4 w-4" />
+          Fit
+          {pinchZoomActive ? (
+            <span className="tabular-nums text-white/60">{zoomPercent}%</span>
+          ) : null}
+        </button>
+      ) : null}
       {floating ? (
         <div
           className={cn(

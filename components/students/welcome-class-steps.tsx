@@ -7,6 +7,8 @@ import { BookCoverMockupArt } from '@/components/books/book-cover-mockup-art'
 import { CachedBookImage } from '@/components/books/cached-book-image'
 import { WelcomeClassMascot } from '@/components/students/welcome-class-mascot'
 import { bookCoverImageUrl } from '@/lib/books/book-cover-display'
+import { ClassroomDeckPlan } from '@/components/students/classroom-deck-plan'
+import type { ClassroomDeck, DeckRowTarget } from '@/lib/students/classroom-deck'
 import {
   pickWelcomeTalkCloze,
   welcomeFlashcardImageUrl,
@@ -84,7 +86,12 @@ export function ClassroomWelcomeSteps({
   vaultWords = [],
   onWelcomePrepChange,
   extraPractice = null,
+  deck = null,
+  onOpenDeckTarget,
 }: {
+  /** Real plan + last-class outcomes. When absent the flat `todayLine` is shown. */
+  deck?: ClassroomDeck | null
+  onOpenDeckTarget?: (target: DeckRowTarget) => void
   exitHref: string
   onExit?: () => void
   exitLabel?: string
@@ -282,7 +289,11 @@ export function ClassroomWelcomeSteps({
               >
                 {greeting}
               </h1>
-              {trimmedToday ? <p className="welcome-class-today-line">{trimmedToday}</p> : null}
+              {deck ? (
+                <ClassroomDeckPlan deck={deck} onOpenTarget={onOpenDeckTarget} />
+              ) : trimmedToday ? (
+                <p className="welcome-class-today-line">{trimmedToday}</p>
+              ) : null}
             </div>
             <div className="welcome-class-lesson">
               {book ? (

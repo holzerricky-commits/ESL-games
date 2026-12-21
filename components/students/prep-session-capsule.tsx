@@ -42,6 +42,8 @@ interface PrepSessionCapsuleLiveProps {
   timerLabel: string
   timerSuffix: string
   timerTone?: TimerTone
+  /** Compact teacher actions shown before End (for example Homework Review). */
+  extraActions?: ReactNode
   onEnd: () => void
   onMoveInstead: () => void
   onCancelClass: () => void
@@ -160,6 +162,7 @@ function LiveSessionCapsule({
   timerLabel,
   timerSuffix,
   timerTone = 'default',
+  extraActions,
   onEnd,
   onMoveInstead,
   onCancelClass,
@@ -195,6 +198,7 @@ function LiveSessionCapsule({
           {timerSuffix}
         </span>
       </span>
+      {extraActions}
       <PrepChip
         bookOpen={bookOpen}
         title="End class"

@@ -6,6 +6,15 @@ Deferred ideas and polish. Paste assistant `--- PARKING_LOT ---` blocks under **
 
 <!-- Newest on top -->
 
+### Student onboarding, demo classes, and personalized learning plans
+
+- **Doc:** `docs/STUDENT_ONBOARDING_PRODUCT.md`
+- **What:** Guided student creation (profile, book / Learning Program, level, duration, frequency) → optional demo class → AI learning-plan options → teacher approval → editable parent proposal → activate. Later, refine the plan from real class, homework, and progress history.
+- **Why parked:** Full future track. Current student creation, Learning Programs, class sessions, and progress tracking stay as they are.
+- **Phases when resumed:** S1 onboarding → S2 demo class → S3 AI plan → S4 teacher review and parent proposal → S5 adaptive plan from class history. Design and build S1 only on the first return.
+- **Resume when:** Ready to turn adding a student into the start of a teaching plan, after the existing student, curriculum, and class-session architecture is inspected.
+- **Rules that stay:** Teacher approves every plan. AI never assigns one. Demo observations stay provisional until the teacher confirms them. Extend student records and Learning Programs; do not build a parallel system. No student portal, auto-enrollment, guaranteed outcomes, or formal testing in this track.
+
 ### Outline Align — bulk folio auto-scan (retired)
 
 - **What:** Scan PDF text for footer page numbers and auto-fill a long “not counted” list; consistency voting across later pages.

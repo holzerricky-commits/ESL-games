@@ -30,6 +30,31 @@ export function setTextareaValueAndCaret(
   el.setSelectionRange(caret, caret)
 }
 
+/**
+ * Replaces the whole textarea text through the browser's editing pipeline so Ctrl+Z still
+ * undoes it (setting `.value` from code wipes the undo history). Fires a real `input` event,
+ * so controlled React fields update on their own. Returns false if the browser refuses;
+ * the caller should then fall back to setting the value directly.
+ */
+export function replaceTextareaTextUndoable(
+  el: HTMLTextAreaElement,
+  text: string,
+  caret: number,
+): boolean {
+  if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false
+  if (document.activeElement !== el) return false
+  el.setSelectionRange(0, el.value.length)
+  let ok = false
+  try {
+    ok = document.execCommand('insertText', false, text)
+  } catch {
+    ok = false
+  }
+  if (!ok || el.value !== text) return false
+  el.setSelectionRange(caret, caret)
+  return true
+}
+
 export function getContentEditablePlainText(root: HTMLElement): string {
   return root.innerText.replace(/\r\n/g, '\n')
 }

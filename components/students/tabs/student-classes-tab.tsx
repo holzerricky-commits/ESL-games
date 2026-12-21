@@ -1,11 +1,35 @@
 'use client'
 
-import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, Pencil } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Pencil, X } from 'lucide-react'
+import { classRowKey, groupUpcomingClasses } from '@/lib/students/upcoming-classes-view'
+import { UpcomingClassesList } from '@/components/students/upcoming-classes-list'
 import { ClassPrepExtrasPanel, formatTargetWordsLine } from '@/components/students/class-prep-extras-panel'
+import { HomeworkReviewPanel } from '@/components/students/homework-review-panel'
+import { ClassCard, ClassCardPlanList } from '@/components/class-card'
+import { ClassCardHomeworkButton } from '@/components/class-card-icons'
+import { ClassCardMenu, type ClassCardMenuItem } from '@/components/class-card-menu'
+import { ReadingCheckPrepPanel } from '@/components/books/reading-check-prep-panel'
+import { teacherEnterBtnClass, teacherGhostBtnClass, teacherQuietBtnClass } from '@/components/teacher-chrome'
+import { resolveUpcomingActions } from '@/lib/students/class-card-actions'
+import { listClassCardPlanRows } from '@/lib/students/class-card-plan'
+import {
+  buildClassNumberMap,
+  classCardTitle,
+  classLifecycleChip,
+  classOutcomeChip,
+  classPrepLabel,
+  classTypeLabel,
+  formatClassClock,
+  formatClassDay,
+  formatClassDuration,
+  formatEndedAt,
+  joinMeta,
+  summarizePlanOutcomes,
+} from '@/lib/students/class-card-presentation'
+import { cn } from '@/lib/utils'
 import { ClassPrepVocabEditor } from '@/components/students/class-prep-vocab-editor'
 import { ReadingCheckPrepareGlanceLink } from '@/components/books/reading-check-prepare-glance-link'
 import { Badge } from '@/components/ui/badge'
@@ -21,11 +45,12 @@ import {
 } from '@/components/ui/dialog'
 import { StudentCardLessonPreview } from '@/components/students/student-card-lesson-preview'
 import {
-  canOpenClassPrep,
   classEntryActionLabel,
   formatClassCountdown,
+  resolveTodayClassTeachingState,
   resolveClassEntryAction,
 } from '@/lib/students/class-schedule-lifecycle'
+import { classCanReceiveHomeworkActivity } from '@/lib/students/homework-review-presentation'
 import {
   formatEffectivePageSpan,
   mapPdfPageToDisplayLabel,
@@ -44,6 +69,7 @@ import {
   buildStudentClassPrepContext,
   getStudentSectionOptions,
   getStudentProfileView,
+  getWeeklySlotAssignments,
   getStudentTeachingOpenPdfPageForBookUnit,
   isClosedClassSessionStatus,
   recordStudentClassOutcome,
@@ -54,6 +80,7 @@ import {
   updateStudentClassPrep,
   updateStudentCurriculumBookStart,
   getStudentCurriculumBookStart,
+  removeHomeworkSuggestionPlanItem,
   startStudentClassSession,
   STUDENT_LOCAL_DATA_CHANGED_EVENT,
   getNextClassResumeHeadline,
@@ -106,39 +133,12 @@ function splitWords(raw: string): string[] {
     .filter(Boolean)
 }
 
-function prettyDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 type SectionOption = NonNullable<ReturnType<typeof getStudentSectionOptions>[number]>
 
 function isVocabularyPartSection(selected: SectionOption | null | undefined): boolean {
   if (!selected?.partId?.trim()) return false
   const tag = selected.partStructureTag
   return tag === 'vocabulary_in_context' || tag === 'vocabulary_background'
-}
-
-function statusPillClass(status: StudentClassSessionView['status']): string {
-  if (status === 'completed') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
-  if (status === 'prepared') return 'border-blue-500/30 bg-blue-500/10 text-blue-700'
-  if (status === 'in_progress') return 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-100'
-  if (status === 'cancelled') return 'border-red-500/30 bg-red-500/10 text-red-700'
-  if (status === 'missed') return 'border-rose-500/35 bg-rose-500/10 text-rose-800'
-  return 'border-[var(--border)] bg-[var(--surface-2)] text-muted-foreground'
-}
-
-function pastStatusLabel(status: StudentClassSessionView['status']): string {
-  if (status === 'completed') return 'Completed'
-  if (status === 'missed') return 'No show'
-  if (status === 'cancelled') return 'Cancelled'
-  return status
 }
 
 export function StudentClassesTab({
@@ -157,8 +157,16 @@ export function StudentClassesTab({
       ),
     [liveStudent.scheduledClasses],
   )
+  const classNumbers = useMemo(() => buildClassNumberMap(sessions), [sessions])
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [previewSessionId, setPreviewSessionId] = useState<string | null>(null)
+  /** The one Homework sheet and the one Reading checks sheet for this tab. */
+  const [homeworkTarget, setHomeworkTarget] = useState<{
+    sessionId: string
+    assignmentId: string
+    label: string
+  } | null>(null)
+  const [checksTarget, setChecksTarget] = useState<{ bookId: string; unitId: string } | null>(null)
 
   const nextUpcomingClass =
     sessions.find((s) => {
@@ -190,6 +198,21 @@ export function StudentClassesTab({
       ),
     [sessions],
   )
+
+  /** Presentation only: hand-booked classes in full, recurring schedules capped. Records are untouched. */
+  /** How many occurrences of each recurring schedule are revealed. UI state only; nothing is saved. */
+  const [visibleBySlot, setVisibleBySlot] = useState<Record<string, number>>({})
+  const upcomingView = useMemo(
+    () =>
+      groupUpcomingClasses(
+        upcomingSessions,
+        getWeeklySlotAssignments().filter((slot) => slot.studentId === liveStudent.id),
+        { studentTimeZone: liveStudent.timeZone, visibleBySlot },
+      ),
+    [upcomingSessions, liveStudent, visibleBySlot],
+  )
+  const visibleUpcomingCount =
+    upcomingView.booked.length + upcomingView.recurring.reduce((n, group) => n + group.shown.length, 0)
 
   const pastSessions = useMemo(
     () =>
@@ -625,6 +648,17 @@ export function StudentClassesTab({
     onUpdated()
   }
 
+  function removePlannedActivity(sessionId: string, planItemId: string) {
+    const result = removeHomeworkSuggestionPlanItem(liveStudent.id, sessionId, planItemId)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setError(null)
+    onUpdated()
+    toast.success('Removed from this class.')
+  }
+
   function savePrepNotes(session: StudentClassSessionView) {
     const sectionOptions = getStudentSectionOptions(liveStudent.id, library)
     const sectionId = selectedSectionBySession[session.id]
@@ -784,6 +818,7 @@ export function StudentClassesTab({
         prepTimeBlocks: blocks,
         prepOutlineSummary: payload.suggestion.summary.trim() || undefined,
         ...extras,
+        preserveHomeworkReview: true,
         plannedVocabulary:
           session.plannedVocabulary.length === 0 && revisitWords.length > 0 ? revisitWords : undefined,
       })
@@ -1149,15 +1184,130 @@ export function StudentClassesTab({
     )
   }
 
+  const renderUpcomingCard = (session: (typeof upcomingSessions)[number]) => {
+    const state = resolveTodayClassTeachingState(session, nowMs)
+    const entry = resolveClassEntryAction(session, nowMs)
+    const actions = resolveUpcomingActions(session, nowMs)
+    const countdown = formatClassCountdown(session.scheduledFor, nowMs)
+    const entryLabel = classEntryActionLabel(entry)
+    const sectionTitle = session.selectedSection?.title?.trim() || ''
+    const glanceSectionId =
+      selectedSectionBySession[session.id] ?? session.selectedSection?.id ?? ''
+    const glanceSection =
+      (library
+        ? getStudentSectionOptions(liveStudent.id, library).find((o) => o.id === glanceSectionId)
+        : null) ?? session.selectedSection
+    const planRows = listClassCardPlanRows(session)
+    const homeworkItems = planRows
+      .filter((row) => row.homeworkReviewAssignmentId)
+      .map((row) => ({ assignmentId: row.homeworkReviewAssignmentId ?? '', label: row.label }))
+    const otherPlanRows = planRows.filter((row) => !row.homeworkReviewAssignmentId)
+    const plannedToday =
+      new Date(session.scheduledFor).toDateString() === new Date(nowMs).toDateString()
+    const menuItems: ClassCardMenuItem[] = []
+    if (actions.includes('cancel')) {
+      menuItems.push({
+        id: 'cancel',
+        label: 'Cancel class',
+        destructive: true,
+        disabled: statusBusyId === session.id || session.status === 'completed',
+        onSelect: () => setSessionStatus(session.id, 'cancelled'),
+      })
+    }
+    if (actions.includes('reopen')) {
+      menuItems.push({
+        id: 'reopen',
+        label: 'Reopen class',
+        disabled: statusBusyId === session.id,
+        onSelect: () => setSessionStatus(session.id, 'planned'),
+      })
+    }
+    return (
+      <>
+        <ClassCard
+          variant="detailed"
+          day={formatClassDay(session.scheduledFor)}
+          time={formatClassClock(session.scheduledFor)}
+          duration={formatClassDuration(session.durationMin)}
+          title={classCardTitle(
+            liveStudent.curriculumBookLabel,
+            classNumbers.get(session.id) ?? null,
+            session.title,
+          )}
+          chip={classLifecycleChip(state, session.status)}
+          meta={joinMeta([sectionTitle, classPrepLabel(session.status, state), classTypeLabel(session), countdown])}
+          icons={
+            <>
+              <ClassCardHomeworkButton
+                studentId={liveStudent.id}
+                items={homeworkItems}
+                onOpen={(assignmentId) =>
+                  setHomeworkTarget({
+                    sessionId: session.id,
+                    assignmentId,
+                    label: homeworkItems.find((item) => item.assignmentId === assignmentId)?.label ?? '',
+                  })
+                }
+              />
+              {glanceSection?.bookId && glanceSection?.unitId ? (
+                <ReadingCheckPrepareGlanceLink
+                  bookId={glanceSection.bookId}
+                  unitId={glanceSection.unitId}
+                  lessonId={glanceSection.lessonId}
+                  partId={glanceSection.partId}
+                  studentId={liveStudent.id}
+                  classSessionId={session.id}
+                  onOpen={() =>
+                    setChecksTarget({
+                      bookId: glanceSection.bookId ?? '',
+                      unitId: glanceSection.unitId ?? '',
+                    })
+                  }
+                />
+              ) : null}
+            </>
+          }
+          actions={
+            actions.includes('enter') ? (
+              <Button
+                type="button"
+                className={teacherEnterBtnClass}
+                disabled={startBusySessionId === session.id}
+                onClick={() => void goToClassMap(session.id)}
+              >
+                {startBusySessionId === session.id ? '…' : entryLabel}
+              </Button>
+            ) : null
+          }
+          menu={<ClassCardMenu items={menuItems} />}
+          primary={
+            actions.includes('prepare') ? (
+              <Button type="button" className={teacherQuietBtnClass} onClick={() => openPrepRoom(session.id)}>
+                Prepare
+              </Button>
+            ) : null
+          }
+        >
+          <ClassCardPlanList
+            rows={otherPlanRows}
+            heading={plannedToday ? 'Planned for today' : 'Planned for this class'}
+            onRemove={(row) => removePlannedActivity(session.id, row.id)}
+            renderHomework={() => null}
+          />
+        </ClassCard>
+      </>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <section className="ui-section space-y-3">
         <div>
           <h3 className="text-base font-semibold text-foreground">
             Upcoming lessons
-            {upcomingSessions.length > 0 ? (
+            {visibleUpcomingCount > 0 ? (
               <span className="ml-2 text-sm font-normal text-muted-foreground">
-                ({upcomingSessions.length})
+                ({visibleUpcomingCount})
               </span>
             ) : null}
           </h3>
@@ -1169,136 +1319,13 @@ export function StudentClassesTab({
         {upcomingSessions.length === 0 ? (
           <p className="text-sm text-muted-foreground">No upcoming class yet — book one on the calendar.</p>
         ) : (
-          <ul className="divide-y divide-border/80 rounded-xl border border-border/80 bg-background">
-            {upcomingSessions.map((session, index) => {
-              const entry = resolveClassEntryAction(session, nowMs)
-              const countdown = formatClassCountdown(session.scheduledFor, nowMs)
-              const entryLabel = classEntryActionLabel(entry)
-              const statusLabel =
-                session.status === 'in_progress'
-                  ? 'Live'
-                  : session.status === 'prepared'
-                    ? 'Prepared'
-                    : session.status === 'cancelled'
-                      ? 'Cancelled'
-                      : 'Not started'
-              const sectionTitle = session.selectedSection?.title?.trim() || session.title
-              const glanceSectionId =
-                selectedSectionBySession[session.id] ?? session.selectedSection?.id ?? ''
-              const glanceSection =
-                (library
-                  ? getStudentSectionOptions(liveStudent.id, library).find((o) => o.id === glanceSectionId)
-                  : null) ?? session.selectedSection
-              return (
-                <li
-                  key={session.id}
-                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4"
-                >
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="mt-0.5 w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">
-                      {index + 1}
-                    </span>
-                    <div className="min-w-0 space-y-1">
-                      <p className="truncate text-sm font-semibold text-foreground sm:text-base">
-                        {sectionTitle}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Lesson · {statusLabel} · {prettyDateTime(session.scheduledFor)} ·{' '}
-                        {session.durationMin}min
-                      </p>
-                      {glanceSection?.bookId && glanceSection?.unitId ? (
-                        <ReadingCheckPrepareGlanceLink
-                          bookId={glanceSection.bookId}
-                          unitId={glanceSection.unitId}
-                          lessonId={glanceSection.lessonId}
-                          partId={glanceSection.partId}
-                          studentId={liveStudent.id}
-                          classSessionId={session.id}
-                        />
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5"
-                      onClick={() => setPreviewSessionId(session.id)}
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden />
-                      Preview
-                    </Button>
-                    {canOpenClassPrep(session) && entry !== 'prepare' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openPrepRoom(session.id)}
-                      >
-                        Prepare
-                      </Button>
-                    ) : null}
-                    {entry === 'prepare' ? (
-                      <div className="flex min-w-[5.5rem] flex-col items-center gap-0.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          className="w-full min-w-[5.5rem] bg-emerald-500/15 text-emerald-900 hover:bg-emerald-500/25"
-                          onClick={() => openPrepRoom(session.id)}
-                        >
-                          Prepare
-                        </Button>
-                        {countdown ? (
-                          <span className="text-[11px] tabular-nums text-muted-foreground">{countdown}</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {entry === 'enter' || entry === 'continue' ? (
-                      <div className="flex min-w-[5.5rem] flex-col items-center gap-0.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="w-full min-w-[5.5rem] bg-emerald-600 text-white hover:bg-emerald-700"
-                          disabled={startBusySessionId === session.id}
-                          onClick={() => void goToClassMap(session.id)}
-                        >
-                          {startBusySessionId === session.id ? '…' : entryLabel}
-                        </Button>
-                        {countdown ? (
-                          <span className="text-[11px] tabular-nums text-muted-foreground">{countdown}</span>
-                        ) : entry === 'continue' ? (
-                          <span className="text-[11px] text-muted-foreground">Live</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {session.status === 'cancelled' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={statusBusyId === session.id}
-                        onClick={() => setSessionStatus(session.id, 'planned')}
-                      >
-                        Reopen
-                      </Button>
-                    ) : session.status !== 'in_progress' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={statusBusyId === session.id || session.status === 'completed'}
-                        onClick={() => setSessionStatus(session.id, 'cancelled')}
-                      >
-                        Cancel
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <UpcomingClassesList
+            view={upcomingView}
+            renderCard={renderUpcomingCard}
+            onShowAnother={(slotId, nextVisibleCount) =>
+              setVisibleBySlot((prev) => ({ ...prev, [slotId]: nextVisibleCount }))
+            }
+          />
         )}
       </section>
 
@@ -1321,7 +1348,7 @@ export function StudentClassesTab({
         {pastSessions.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">No past classes yet.</p>
         ) : (
-          <div className="mt-3 space-y-2">
+          <ul className="mt-3 divide-y divide-[var(--border)]">
             {pastSessions.map((session) => {
               const billingMark = completedClassInvoiceBillingMark({
                 onParentInvoices: liveStudent.paymentAgreement.onParentInvoices,
@@ -1333,43 +1360,46 @@ export function StudentClassesTab({
                   coveredClassIds: row.coveredClassIds,
                 })),
               })
+              const planRows = listClassCardPlanRows(session)
               return (
-              <Collapsible key={session.id} className="group/past rounded-lg">
-                <CollapsibleTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
-                  >
-                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/past:rotate-180" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-foreground">{session.title}</p>
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusPillClass(session.status)}`}
-                        >
-                          {pastStatusLabel(session.status)}
-                        </span>
-                        {billingMark ? (
-                          <Badge variant="secondary">
-                            {formatInvoiceNumberLabel(billingMark.invoiceNumber)}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {session.classEndedAt
-                          ? `Ended ${prettyDateTime(session.classEndedAt)}`
-                          : `Scheduled ${prettyDateTime(session.scheduledFor)}`}{' '}
-                        · {session.durationMin} min
-                      </p>
-                    </div>
-                  </button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div className="space-y-2 border-t border-[var(--border)] px-3 py-3 text-xs md:text-sm">
+              <li key={classRowKey(session)}>
+              <ClassCard
+                variant="ended"
+                day={formatClassDay(session.scheduledFor)}
+                time={formatClassClock(session.scheduledFor)}
+                duration={formatClassDuration(session.durationMin)}
+                title={classCardTitle(
+                  liveStudent.curriculumBookLabel,
+                  classNumbers.get(session.id) ?? null,
+                  session.title,
+                )}
+                chip={classOutcomeChip(session.status)}
+                invoice={
+                  billingMark ? (
+                    <Badge variant="secondary">{formatInvoiceNumberLabel(billingMark.invoiceNumber)}</Badge>
+                  ) : null
+                }
+                meta={joinMeta([formatEndedAt(session), summarizePlanOutcomes(planRows, session.status)])}
+              >
+                    <ClassCardPlanList
+                      rows={planRows}
+                      heading="Plan"
+                      showOutcomes
+                      renderHomework={(row) => (
+                        <HomeworkReviewPanel
+                          studentId={liveStudent.id}
+                          sessionId={session.id}
+                          assignmentId={row.homeworkReviewAssignmentId ?? ''}
+                          label={row.label}
+                          canAddToClass={classCanReceiveHomeworkActivity(session.status)}
+                          onChanged={onUpdated}
+                        />
+                      )}
+                    />
                     {session.status === 'completed' &&
                     !session.classEndNote?.trim() &&
                     session.postClassRecapPromptDismissed !== true ? (
-                      <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
+                      <div className="rounded-lg bg-muted/50 px-3 py-2 text-foreground">
                         <p className="font-medium text-foreground">Optional: add a one-line recap for next time</p>
                         {recapOpenFor === session.id ? (
                           <div className="mt-2 space-y-2">
@@ -1424,7 +1454,7 @@ export function StudentClassesTab({
                     ) : null}
                     {session.classStartedAt ? (
                       <p className="text-muted-foreground">
-                        <span className="font-medium text-foreground">Started:</span> {prettyDateTime(session.classStartedAt)}
+                        <span className="font-medium text-foreground">Started:</span> {formatClassDay(session.classStartedAt)}, {formatClassClock(session.classStartedAt)}
                       </p>
                     ) : null}
                     {session.classEndNote ? (
@@ -1587,15 +1617,43 @@ export function StudentClassesTab({
                         </p>
                       ) : null}
                     </div>
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
+              </ClassCard>
+              </li>
               )
             })}
-          </div>
+          </ul>
         )}
         </CollapsibleContent>
       </Collapsible>
+
+      {homeworkTarget ? (
+        <HomeworkReviewPanel
+          studentId={liveStudent.id}
+          sessionId={homeworkTarget.sessionId}
+          assignmentId={homeworkTarget.assignmentId}
+          label={homeworkTarget.label}
+          canAddToClass={classCanReceiveHomeworkActivity(
+            sessions.find((s) => s.id === homeworkTarget.sessionId)?.status ?? 'completed',
+          )}
+          onChanged={onUpdated}
+          showRow={false}
+          open
+          onOpenChange={(next) => {
+            if (!next) setHomeworkTarget(null)
+          }}
+        />
+      ) : null}
+
+      <ReadingCheckPrepPanel
+        open={checksTarget != null}
+        onOpenChange={(next) => {
+          if (!next) setChecksTarget(null)
+        }}
+        studentId={liveStudent.id}
+        bookId={checksTarget?.bookId ?? null}
+        unitId={checksTarget?.unitId ?? null}
+        blocking
+      />
 
       <Dialog
         open={previewSession != null}

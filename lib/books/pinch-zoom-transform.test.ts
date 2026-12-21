@@ -172,6 +172,34 @@ describe('applyPinchZoomWheelAtClient', () => {
     expect(button.scale).toBeGreaterThan(clamped.scale)
   })
 
+  it('snaps to fit when zooming out lands just above fit', () => {
+    const next = applyPinchZoomWheelAtClient({
+      state: { scale: 1.14, panX: 40, panY: -20 },
+      anchorX: 500,
+      anchorY: 400,
+      deltaY: 10,
+      spreadOuterW: 600,
+      spreadOuterH: 400,
+      pageAreaW: 1000,
+      pageAreaH: 800,
+    })
+    expect(next).toEqual(defaultPinchZoomState())
+  })
+
+  it('does not snap when zooming in just above fit', () => {
+    const next = applyPinchZoomWheelAtClient({
+      state: { scale: 1.05, panX: 0, panY: 0 },
+      anchorX: 500,
+      anchorY: 400,
+      deltaY: -10,
+      spreadOuterW: 600,
+      spreadOuterH: 400,
+      pageAreaW: 1000,
+      pageAreaH: 800,
+    })
+    expect(next.scale).toBeGreaterThan(1.05)
+  })
+
   it('resting fit is inactive', () => {
     expect(isPinchZoomActive(defaultPinchZoomState())).toBe(false)
   })
